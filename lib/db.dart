@@ -47,6 +47,7 @@ Future<void> setupHiveDb() async
   Hive.registerAdapter(MeasuredUnitAdapter());
   Hive.registerAdapter(DayAdapter());
   Hive.registerAdapter(MealAdapter());
+  Hive.registerAdapter(MealCodeAdapter());
   Hive.registerAdapter(DayCommentsAdapter());
   Hive.registerAdapter(GeneratedCommentAdapter());
   Hive.registerAdapter(UserAdapter());

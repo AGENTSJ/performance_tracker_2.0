@@ -141,7 +141,7 @@ class _NutritionAnalysisState extends State<NutritionAnalysisPage> {
       totalConsumed[micro.key] = MeasuredUnit(value: 0, unit: micro.value.unit);
     }
 
-    for (var meal in widget.day.meals!) {
+    for (var meal in widget.day.meals) {
       for (var food in meal.foods) {
         todaysMacros?.protein += food.macros.protein;
         todaysMacros?.fat += food.macros.fat;

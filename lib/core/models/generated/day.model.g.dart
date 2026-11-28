@@ -19,12 +19,7 @@ class DayAdapter extends TypeAdapter<Day> {
     return Day(
       dayTime: fields[7] as DateTime,
     )
-      ..breakFast = fields[0] as Meal
-      ..lunch = fields[1] as Meal
-      ..morningSnacks = fields[2] as Meal
-      ..dinner = fields[3] as Meal
-      ..eveningSnacks = fields[5] as Meal
-      ..meals = (fields[6] as List?)?.cast<Meal>()
+      ..meals = fields[6] == null ? [] : (fields[6] as List).cast<Meal>()
       ..comments = fields[8] as DayComments?
       ..routineId = fields[10] as int?
       ..activity = fields[11] as Activity?;
@@ -33,17 +28,7 @@ class DayAdapter extends TypeAdapter<Day> {
   @override
   void write(BinaryWriter writer, Day obj) {
     writer
-      ..writeByte(10)
-      ..writeByte(0)
-      ..write(obj.breakFast)
-      ..writeByte(1)
-      ..write(obj.lunch)
-      ..writeByte(2)
-      ..write(obj.morningSnacks)
-      ..writeByte(3)
-      ..write(obj.dinner)
       ..writeByte(5)
-      ..write(obj.eveningSnacks)
       ..writeByte(6)
       ..write(obj.meals)
       ..writeByte(7)
@@ -80,6 +65,8 @@ class MealAdapter extends TypeAdapter<Meal> {
     return Meal(
       mealName: fields[0] as String,
       foods: (fields[1] as List).cast<Food>(),
+      mealCode: fields[3] == null ? MealCode.breakFast : fields[3] as MealCode,
+      order: fields[4] == null ? 0 : fields[4] as int,
       calories: fields[2] as double?,
     );
   }
@@ -87,13 +74,17 @@ class MealAdapter extends TypeAdapter<Meal> {
   @override
   void write(BinaryWriter writer, Meal obj) {
     writer
-      ..writeByte(3)
+      ..writeByte(5)
       ..writeByte(0)
       ..write(obj.mealName)
       ..writeByte(1)
       ..write(obj.foods)
       ..writeByte(2)
-      ..write(obj.calories);
+      ..write(obj.calories)
+      ..writeByte(3)
+      ..write(obj.mealCode)
+      ..writeByte(4)
+      ..write(obj.order);
   }
 
   @override
@@ -183,6 +174,60 @@ class GeneratedCommentAdapter extends TypeAdapter<GeneratedComment> {
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is GeneratedCommentAdapter &&
+          runtimeType == other.runtimeType &&
+          typeId == other.typeId;
+}
+
+class MealCodeAdapter extends TypeAdapter<MealCode> {
+  @override
+  final int typeId = 39;
+
+  @override
+  MealCode read(BinaryReader reader) {
+    switch (reader.readByte()) {
+      case 0:
+        return MealCode.breakFast;
+      case 1:
+        return MealCode.morningSnacks;
+      case 2:
+        return MealCode.lunch;
+      case 3:
+        return MealCode.eveningSnacks;
+      case 4:
+        return MealCode.dinner;
+      default:
+        return MealCode.breakFast;
+    }
+  }
+
+  @override
+  void write(BinaryWriter writer, MealCode obj) {
+    switch (obj) {
+      case MealCode.breakFast:
+        writer.writeByte(0);
+        break;
+      case MealCode.morningSnacks:
+        writer.writeByte(1);
+        break;
+      case MealCode.lunch:
+        writer.writeByte(2);
+        break;
+      case MealCode.eveningSnacks:
+        writer.writeByte(3);
+        break;
+      case MealCode.dinner:
+        writer.writeByte(4);
+        break;
+    }
+  }
+
+  @override
+  int get hashCode => typeId.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MealCodeAdapter &&
           runtimeType == other.runtimeType &&
           typeId == other.typeId;
 }

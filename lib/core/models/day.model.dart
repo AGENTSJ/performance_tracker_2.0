@@ -6,23 +6,13 @@ part 'generated/day.model.g.dart';
 
 @HiveType(typeId: 5)
 class Day extends HiveObject {
-  @HiveField(0)
-  late Meal breakFast;
+  // HiveFields 0-3 and 5 were the fixed meals (`breakFast`, `lunch`,
+  // `morningSnacks`, `dinner`, `eveningSnacks`). Meals now live only in
+  // [meals]. Don't reuse those indexes.
 
-  @HiveField(1)
-  late Meal lunch;
-
-  @HiveField(2)
-  late Meal morningSnacks;
-  
-  @HiveField(3)
-  late Meal dinner;
-
-  @HiveField(5)
-  late Meal eveningSnacks;
-
-  @HiveField(6)
-  List<Meal>? meals;
+  /// The day's meals, kept sorted by [Meal.order].
+  @HiveField(6, defaultValue: [])
+  late List<Meal> meals;
 
   @HiveField(7)
   DateTime dayTime;
@@ -42,22 +32,14 @@ class Day extends HiveObject {
   Activity? activity;
 
   
+  /// A new day gets one empty meal per [MealCode], in the day's order:
+  /// breakfast, morning snacks, lunch, evening snacks, dinner.
   Day({required this.dayTime}) {
-    breakFast = Meal(mealName: 'Breakfast', foods: []);
-    morningSnacks = Meal(mealName: 'Morning Snacks', foods: []);
-    lunch = Meal(mealName: 'Lunch', foods: []);
-    eveningSnacks = Meal(mealName: 'Evening Snacks', foods: []);
-    dinner = Meal(mealName: 'Dinner', foods: []);
-    meals = [breakFast,morningSnacks, lunch,eveningSnacks ,dinner];
+    meals = MealCode.values.map(Meal.empty).toList();
   }
 
   Map<String, dynamic> toJson() => {
-    'breakFast': breakFast.toJson(),
-    'lunch': lunch.toJson(),
-    'morningSnacks': morningSnacks.toJson(),
-    'dinner': dinner.toJson(),
-    'eveningSnacks': eveningSnacks.toJson(),
-    'meals': meals?.map((meal) => meal.toJson()).toList(),
+    'meals': meals.map((meal) => meal.toJson()).toList(),
     'dayTime': dayTime.toIso8601String(),
     'comments': comments?.toJson(),
     'routineId': routineId,
@@ -66,13 +48,15 @@ class Day extends HiveObject {
 
   factory Day.fromJson(Map<String, dynamic> json) {
     Day day = Day(dayTime: DateTime.parse(json['dayTime'] as String));
-    day.breakFast = Meal.fromJson(json['breakFast'] as Map<String, dynamic>);
-    day.lunch = Meal.fromJson(json['lunch'] as Map<String, dynamic>);
-    day.morningSnacks = Meal.fromJson(json['morningSnacks'] as Map<String, dynamic>);
-    day.dinner = Meal.fromJson(json['dinner'] as Map<String, dynamic>);
-    day.eveningSnacks = Meal.fromJson(json['eveningSnacks'] as Map<String, dynamic>);
-    day.meals = (json['meals'] as List<dynamic>?)
-        ?.map((mealJson) => Meal.fromJson(mealJson as Map<String, dynamic>))
+    // Backups without a `meals` list keep each meal under its own key. Codes
+    // and order are put right by MigrationService.migrateImportedData.
+    final mealsJson = (json['meals'] as List<dynamic>?) ??
+        ['breakFast', 'morningSnacks', 'lunch', 'eveningSnacks', 'dinner']
+            .map((key) => json[key])
+            .whereType<Map<String, dynamic>>()
+            .toList();
+    day.meals = mealsJson
+        .map((mealJson) => Meal.fromJson(mealJson as Map<String, dynamic>))
         .toList();
     day.comments = json['comments'] != null 
         ? DayComments.fromJson(json['comments'] as Map<String, dynamic>)
@@ -83,6 +67,30 @@ class Day extends HiveObject {
         : null;
     return day;
   }
+}
+
+/// Which meal of the day a [Meal] is. Declared in the day's order, so a
+/// code's index is its default [Meal.order].
+@HiveType(typeId: 39)
+enum MealCode {
+  @HiveField(0)
+  breakFast('BreakFast', 'Breakfast'),
+  @HiveField(1)
+  morningSnacks('MorningSnacks', 'Morning Snacks'),
+  @HiveField(2)
+  lunch('Lunch', 'Lunch'),
+  @HiveField(3)
+  eveningSnacks('EveningSnacks', 'Evening Snacks'),
+  @HiveField(4)
+  dinner('Dinner', 'Dinner');
+
+  /// The code as stored in backups.
+  final String value;
+  final String displayName;
+  const MealCode(this.value, this.displayName);
+
+  static MealCode? fromValue(String? value) =>
+      MealCode.values.where((code) => code.value == value).firstOrNull;
 }
 
 @HiveType(typeId: 6)
@@ -96,10 +104,35 @@ class Meal extends HiveObject {
   @HiveField(2)
   double? calories;
 
-  Meal({required this.mealName, required this.foods, this.calories});
+  // Meals stored before codes existed read as breakfast at position 0 until
+  // MigrationService sets the real values.
+  @HiveField(3, defaultValue: MealCode.breakFast)
+  MealCode mealCode;
+
+  /// Position of the meal within its day, lowest first.
+  @HiveField(4, defaultValue: 0)
+  int order;
+
+  Meal({
+    required this.mealName,
+    required this.foods,
+    required this.mealCode,
+    required this.order,
+    this.calories,
+  });
+
+  /// An empty meal for [code], at the code's default position.
+  factory Meal.empty(MealCode code) => Meal(
+    mealName: code.displayName,
+    foods: [],
+    mealCode: code,
+    order: code.index,
+  );
 
   Map<String, dynamic> toJson() => {
     'mealName': mealName,
+    'mealCode': mealCode.value,
+    'order': order,
     'foods': foods.map((food) => food.toJson()).toList(),
     'calories': calories,
   };
@@ -109,7 +142,11 @@ class Meal extends HiveObject {
     foods: (json['foods'] as List<dynamic>)
         .map((foodJson) => Food.fromJson(foodJson as Map<String, dynamic>))
         .toList(),
-    calories: json['calories'] as double?,
+    // Missing in older backups; MigrationService.migrateImportedData sets them.
+    mealCode: MealCode.fromValue(json['mealCode'] as String?) ??
+        MealCode.breakFast,
+    order: json['order'] as int? ?? 0,
+    calories: (json['calories'] as num?)?.toDouble(),
   );
 }
 

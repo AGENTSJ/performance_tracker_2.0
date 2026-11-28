@@ -365,7 +365,7 @@ class ReportService {
       );
       buffer.writeln();
 
-      final meals = (day.meals ?? [])
+      final meals = day.meals
           .where((meal) => meal.foods.isNotEmpty)
           .toList();
       if (meals.isEmpty) {

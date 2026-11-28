@@ -191,7 +191,7 @@ class NutritionModuleState extends State<NutritionModule> {
                             ),
                           ),
                           SizedBox(height: 20.h),
-                          ...currentDay!.meals!.map(
+                          ...currentDay!.meals.map(
                             (meal) => MealContainer(
                               key: ValueKey(
                                 "$dayMarker ${meal.calories} ${meal.mealName}",

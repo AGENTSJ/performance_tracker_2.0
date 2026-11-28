@@ -46,7 +46,7 @@ class DayService {
   }
 
   bool hasFood(Day day) {
-    return (day.meals ?? []).any((meal) => meal.foods.isNotEmpty);
+    return day.meals.any((meal) => meal.foods.isNotEmpty);
   }
 
   Day? getDayByDateKey(String dateKey) {
@@ -66,7 +66,7 @@ class DayService {
     var fats = 0.0;
     var carbs = 0.0;
     var fiber = 0.0;
-    for (var meal in day.meals!) {
+    for (var meal in day.meals) {
       for (var food in meal.foods) {
         total += food.macros.calories;
         protein += food.macros.protein;

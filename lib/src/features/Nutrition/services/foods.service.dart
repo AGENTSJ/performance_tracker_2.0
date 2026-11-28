@@ -62,8 +62,8 @@ class FoodService {
       var date = currentDay.dayTime.subtract(Duration(days: i));
       var dayObject = await dayService.getDayDataByDate(date);
 
-      for (var currDayMeal in dayObject!.meals!) {
-        if (currDayMeal.mealName == meal.mealName) {
+      for (var currDayMeal in dayObject!.meals) {
+        if (currDayMeal.mealCode == meal.mealCode) {
           for (var food in currDayMeal.foods) {
             if (!selectedFoodNames.contains(food.name)) {
               selectedFoodNames.add(food.name);

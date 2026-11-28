@@ -49,6 +49,7 @@ class MigrationService {
     _register(4, 'Active journey linked to its goal', _linkActiveJourneyToGoal);
     _register(5, 'Track entries with ids and fatigue records',
         _addTrackEntryIdsAndFatigueRecords);
+    _register(6, 'Meals with codes and order', _addMealCodesAndOrder);
   }
 
   void _register(int index, String name, Future<void> Function() run) {
@@ -125,6 +126,9 @@ class MigrationService {
             _parseDateString(routine.name) ?? routine.createdAt);
       }
     }
+
+    // Older backups have meals without a code or order.
+    days.forEach(_normaliseMeals);
 
     // Older backups point journey logs at days by position, not DATE_KEY.
     for (final journey in journeys) {
@@ -346,20 +350,66 @@ class MigrationService {
   }
 
   // ---------------------------------------------------------------------------
+  // 6. Meals with codes and order
+  //
+  // A day used to hold five fixed meal fields alongside the `meals` list,
+  // which was the only one the app read and wrote after the day was first
+  // saved. The fixed fields are gone (Hive drops them on read). Each meal in
+  // `meals` gets its MealCode, worked out from its name, and an order, and
+  // the list is sorted into the day's order: breakfast, morning snacks,
+  // lunch, evening snacks, dinner. Missing meals are added empty.
+  //
+  // Running it again gives the same result, so there is no "left to do"
+  // check.
+  // ---------------------------------------------------------------------------
+
+  Future<void> _addMealCodesAndOrder() async {
+    final dayBox = Hive.box<Day>(Collections.days.value);
+    for (final day in dayBox.values) {
+      _normaliseMeals(day);
+      await day.save();
+    }
+  }
+
+  /// Gives every meal of [day] its code and order, adds a meal for any
+  /// missing code, and sorts the meals into the day's order. A meal's code
+  /// comes from its name (`Morning Snacks`, `MorningSnacks`, ...); a name that
+  /// matches no code falls back to the meal's position in the list.
+  void _normaliseMeals(Day day) {
+    final meals = day.meals;
+    for (var i = 0; i < meals.length; i++) {
+      final meal = meals[i];
+      final code = _mealCodeFromName(meal.mealName) ??
+          (i < MealCode.values.length ? MealCode.values[i] : meal.mealCode);
+      meal.mealCode = code;
+      meal.order = code.index;
+    }
+    for (final code in MealCode.values) {
+      if (!meals.any((meal) => meal.mealCode == code)) {
+        meals.add(Meal.empty(code));
+      }
+    }
+    meals.sort((a, b) => a.order.compareTo(b.order));
+  }
+
+  MealCode? _mealCodeFromName(String name) {
+    String squash(String s) => s.replaceAll(' ', '').toLowerCase();
+    final target = squash(name);
+    return MealCode.values
+        .where((code) => squash(code.value) == target)
+        .firstOrNull;
+  }
+
+  // ---------------------------------------------------------------------------
   // Shared helpers
   // ---------------------------------------------------------------------------
 
   bool _hasFood(Day day) {
-    return (day.meals ?? []).any((meal) => meal.foods.isNotEmpty);
+    return day.meals.any((meal) => meal.foods.isNotEmpty);
   }
 
   Day _copyDay(Day day) {
     return Day(dayTime: day.dayTime)
-      ..breakFast = day.breakFast
-      ..lunch = day.lunch
-      ..morningSnacks = day.morningSnacks
-      ..dinner = day.dinner
-      ..eveningSnacks = day.eveningSnacks
       ..meals = day.meals
       ..comments = day.comments
       ..routineId = day.routineId
