@@ -4,12 +4,13 @@ import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/db.dart';
 import 'package:performance_tracker/core/api/api_client.dart';
-import 'package:performance_tracker/core/auth/auth.service.dart';
 import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/config.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/src/features/Dashboard/services/health.service.dart';
+import 'package:performance_tracker/src/features/Onboarding/pages/completeProfile.page.dart';
 import 'package:performance_tracker/src/features/Onboarding/pages/onboarding.page.dart';
+import 'package:performance_tracker/src/features/Onboarding/pages/sessionCheck.page.dart';
 import 'package:performance_tracker/src/features/Coach/pages/coach.page.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/nutrition.home.page.dart';
 import 'package:performance_tracker/src/features/Workout/pages/training.page.dart';
@@ -22,7 +23,6 @@ void main() async {
   setUpDependencyInjection();
   await setupHiveDb();
   await locator<ApiClient>().init();
-  await locator<AuthService>().init();
   locator<AccountService>().connectApiToAuth();
   var config = locator<ConfigService>();
   await config.setUpTheme();
@@ -59,17 +59,22 @@ class MyApp extends StatelessWidget {
   }
 }
 
-/// Shows onboarding until someone is signed in, then the app. Signing out
-/// (or the server rejecting the user) goes back to onboarding.
+/// Shows the screen for [AccountService.state]: a session check, login,
+/// profile completion or the app. Signing out (or the server rejecting the
+/// session) goes back to login.
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<bool>(
-      valueListenable: locator<AuthService>().signedIn,
-      builder: (context, signedIn, _) =>
-          signedIn ? const MainAppEntry() : const OnboardingPage(),
+    return ValueListenableBuilder<AuthState>(
+      valueListenable: locator<AccountService>().state,
+      builder: (context, state, _) => switch (state) {
+        AuthState.checking => const SessionCheckPage(),
+        AuthState.signedOut => const OnboardingPage(),
+        AuthState.needsProfile => const CompleteProfilePage(),
+        AuthState.signedIn => const MainAppEntry(),
+      },
     );
   }
 }

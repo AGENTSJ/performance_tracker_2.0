@@ -43,6 +43,32 @@ dart run build_runner build --delete-conflicting-outputs
 flutter run
 ```
 
+This project pins Flutter 3.32.8 with fvm (`.fvmrc`): use `fvm flutter ...`.
+
+### Backend and sign-in
+
+Nutrition, training and profile data live in the Go backend (`pt_backend`).
+Set its address on the login screen or the Profile page, or at build time
+with `--dart-define=API_BASE_URL=http://192.168.1.10:8080`.
+
+Sign-in is Google through Auth0 (`auth0_flutter`). The first login opens a
+profile form (prefilled from the Google account) that registers the user with
+`POST /user/me`; later launches go straight in. Tokens are kept in secure
+storage and refreshed automatically.
+
+- Settings live in `lib/core/auth/auth0.config.dart` (domain, client ID, API
+  audience, callback scheme). They can be overridden with `--dart-define`
+  (`AUTH0_DOMAIN`, `AUTH0_CLIENT_ID`, `AUTH0_AUDIENCE`, `AUTH0_SCHEME`). The
+  domain and scheme are also in `manifestPlaceholders` in
+  `android/app/build.gradle.kts`; keep them in sync.
+- The Auth0 Native application must allow these callback and logout URLs
+  (app ID and scheme `com.agentsj.performancetracker`):
+  - `com.agentsj.performancetracker://<domain>/android/com.agentsj.performancetracker/callback`
+  - `com.agentsj.performancetracker://<domain>/ios/com.agentsj.performancetracker/callback`
+- The backend's `AUTH0_DOMAIN` and `AUTH0_AUDIENCE` must match the app's.
+- iOS needs a deployment target of 15.0 or later (auth0_flutter v3). If you
+  generate a `Podfile`, set `platform :ios, '15.0'`.
+
 ### AI Coach
 
 The Coach feature requires a model API key, which you provide from within the app under the AI management settings. No key is bundled with the project.

@@ -1,79 +1,78 @@
-import 'dart:math';
+import 'package:auth0_flutter/auth0_flutter.dart'
+    show Auth0, CredentialsManagerException;
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/core/auth/auth0.config.dart';
 
-import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+/// Name and email from the Google account, to prefill profile completion.
+typedef ProfileHint = ({String? name, String? email});
 
-/// Who is signed in, as far as the API is concerned.
+/// Google login through Auth0's Universal Login.
 ///
-/// The rest of the app only uses this interface: [ApiClient] asks it for
-/// [authHeaders], and the app shell listens to [signedIn] to choose between
-/// onboarding and the main app.
+/// [ApiClient] asks it for [authHeaders] on every request. Whether the login
+/// is also registered on the backend, and so which screen to show, is
+/// [AccountService]'s job.
 ///
-/// Today the only implementation is [DevAuthService] (the backend trusts an
-/// `X-User-ID` header). To move to Auth0, add an `Auth0AuthService` that logs
-/// in with auth0_flutter and returns `Authorization: Bearer <accessToken>`
-/// from [authHeaders], register it in DI instead, and switch the backend's
-/// `user.Authenticate` middleware to JWT verification.
-abstract class AuthService {
-  /// True while a user is signed in.
-  final ValueNotifier<bool> signedIn = ValueNotifier(false);
+/// The credentials manager stores the tokens in secure storage and renews the
+/// access token with the refresh token when it is about to expire, so
+/// [authHeaders] always returns a fresh one. Login uses an ephemeral browser
+/// session: nothing stays signed in in the browser, so [signOut] only has to
+/// clear the stored tokens, and the next login shows Google's account picker.
+class AuthService {
+  final _auth0 = Auth0(Auth0Config.domain, Auth0Config.clientId);
 
-  /// Restores a saved session. Call once at startup.
-  Future<void> init();
+  ProfileHint? _profileHint;
 
-  /// Headers that identify the caller on every API request.
-  Future<Map<String, String>> authHeaders();
+  /// Name and email from the last login, if known.
+  ProfileHint? get profileHint => _profileHint;
 
-  Future<void> signOut();
-}
+  /// Whether a saved session exists. Doesn't check it with the backend.
+  Future<bool> restore() => _auth0.credentialsManager.hasValidCredentials();
 
-/// Temporary auth for development: the backend user id is stored on the
-/// device and sent as `X-User-ID`. There is no password: anyone who knows an
-/// id can use it, so this must be replaced (Auth0) before release.
-class DevAuthService extends AuthService {
-  static const _userIdKey = 'devAuthUserId';
-
-  int? _userId;
-  int? get userId => _userId;
-
-  @override
-  Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _userId = prefs.getInt(_userIdKey);
-    signedIn.value = _userId != null;
+  /// Opens the Google login. Throws `WebAuthenticationException` if it fails
+  /// or the user closes it (`isUserCancelledException`).
+  Future<void> login() async {
+    final credentials = await _auth0
+        .webAuthentication(scheme: Auth0Config.scheme)
+        .login(
+          audience: Auth0Config.audience,
+          scopes: const {'openid', 'profile', 'email', 'offline_access'},
+          parameters: const {'connection': Auth0Config.connection},
+          useEphemeralSession: true,
+        );
+    _profileHint = (name: credentials.user.name, email: credentials.user.email);
   }
 
-  @override
-  Future<Map<String, String>> authHeaders() async =>
-      _userId == null ? const {} : {'X-User-ID': '$_userId'};
-
-  /// Signs in as backend user [id]. The caller checks the id is valid.
-  Future<void> signInAs(int id) async {
-    _userId = id;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_userIdKey, id);
-    signedIn.value = true;
+  /// `Authorization: Bearer <access token>`. Throws [ApiException] if there
+  /// is no usable session (401) or it can't be renewed right now (network).
+  Future<Map<String, String>> authHeaders() async {
+    try {
+      final credentials = await _auth0.credentialsManager.credentials();
+      _profileHint ??= (
+        name: credentials.user.name,
+        email: credentials.user.email,
+      );
+      return {'Authorization': 'Bearer ${credentials.accessToken}'};
+    } on CredentialsManagerException catch (e) {
+      if (e.isRetryable) {
+        // Renewal failed for a temporary reason (usually no network): keep
+        // the session and let the caller retry.
+        throw ApiException(
+          code: ApiException.networkError,
+          message: "Can't reach the sign-in server. Check your connection",
+        );
+      }
+      // No tokens, or the refresh token expired or was revoked.
+      throw ApiException(
+        status: 401,
+        code: 'UNAUTHORIZED',
+        message: 'Your session expired. Sign in again',
+      );
+    }
   }
 
-  /// Uses [id] for requests without marking the session signed in, so a
-  /// registration can finish its setup calls before the app opens.
-  void useUserIdForSetup(int id) => _userId = id;
-
-  @override
+  /// Forgets the session on this device.
   Future<void> signOut() async {
-    _userId = null;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_userIdKey);
-    signedIn.value = false;
-  }
-
-  /// A unique stand-in for the auth provider's user id (Auth0's `sub`).
-  String newAuthId() {
-    final random = Random.secure();
-    final suffix = List.generate(
-      16,
-      (_) => random.nextInt(16).toRadixString(16),
-    ).join();
-    return 'dev|$suffix';
+    _profileHint = null;
+    await _auth0.credentialsManager.clearCredentials();
   }
 }

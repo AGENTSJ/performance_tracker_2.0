@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/auth/auth.service.dart';
@@ -10,21 +11,74 @@ import 'package:performance_tracker/src/features/Workout/services/advice.service
 import 'package:performance_tracker/src/features/Workout/services/routine.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 
-/// Registration, sign-in and sign-out.
+/// Which screen the app shows; see [AccountService.state].
+enum AuthState {
+  /// Startup, or just logged in: asking the backend whether this login is
+  /// registered.
+  checking,
+
+  /// No session: the login screen.
+  signedOut,
+
+  /// Logged in, but no backend user yet: the profile completion form.
+  needsProfile,
+
+  /// Logged in and registered: the app.
+  signedIn,
+}
+
+/// Login, registration and sign-out, and the resulting [state].
 ///
-/// Uses [DevAuthService] for now. With Auth0, [register] becomes: log in
-/// with Auth0, then create the backend user with the token's `sub` as
-/// authId (or find it), then save the physical profile.
+/// [loginWithGoogle] logs in with Auth0, then `GET /user/me` decides between
+/// [AuthState.signedIn] and [AuthState.needsProfile] (403
+/// USER_NOT_REGISTERED); [completeProfile] registers with `POST /user/me`.
 class AccountService {
   final _api = locator<ApiClient>();
-  final _auth = locator<DevAuthService>();
+  final _auth = locator<AuthService>();
   final _userRepo = locator<UserRepository>();
   final _userService = locator<UserService>();
   final _goalService = locator<UserGoalsService>();
 
-  /// Creates the user, their first physical profile and recommended goals,
-  /// then signs in.
-  Future<User> register({
+  /// The app shell shows the screen for this state.
+  final ValueNotifier<AuthState> state = ValueNotifier(AuthState.checking);
+
+  /// Name and email from the Google account, to prefill profile completion.
+  ProfileHint? get profileHint => _auth.profileHint;
+
+  /// Decides the screen for [AuthState.checking]: login if there's no saved
+  /// session, otherwise asks the backend whether the user is registered.
+  /// Throws if the backend can't be reached; the session is kept, so the
+  /// caller can offer a retry.
+  Future<void> restoreSession() async {
+    if (!await _auth.restore()) {
+      state.value = AuthState.signedOut;
+      return;
+    }
+    try {
+      await _userService.getUserData(refresh: true);
+      state.value = AuthState.signedIn;
+    } on ApiException catch (e) {
+      if (e.isNotRegistered) {
+        state.value = AuthState.needsProfile;
+        return;
+      }
+      // A 401 has already signed out (see connectApiToAuth).
+      if (e.isUnauthorized) return;
+      rethrow;
+    }
+  }
+
+  /// Opens the Google login, then checks registration (the shell runs
+  /// [restoreSession] for [AuthState.checking]). Throws
+  /// `WebAuthenticationException` if the login fails or is cancelled.
+  Future<void> loginWithGoogle() async {
+    await _auth.login();
+    state.value = AuthState.checking;
+  }
+
+  /// Registers the user, then saves their first physical profile and
+  /// recommended goals, and opens the app.
+  Future<void> completeProfile({
     required String name,
     required String email,
     required Gender gender,
@@ -33,19 +87,11 @@ class AccountService {
     required double weight,
     required ActivityLevel activityLevel,
   }) async {
-    final created = await _userRepo.createUser(
-      name: name,
-      email: email,
-      authId: _auth.newAuthId(),
-      gender: gender,
-      dateOfBirth: dateOfBirth,
-    );
-    final id = created['id'] as int;
-    // Authenticate the setup calls before the app opens. The account exists
-    // from here on, so a failing setup step doesn't undo the sign-in (the
-    // email couldn't be registered again): the profile can be edited later
-    // and goals are created on first use.
-    _auth.useUserIdForSetup(id);
+    await _registerMe(name, email, gender, dateOfBirth);
+
+    // The account exists from here on, so a failing setup step doesn't stop
+    // the app from opening: the profile can be edited later and goals are
+    // created on first use.
     try {
       await _userRepo.addProfile(
         height: height,
@@ -55,23 +101,37 @@ class AccountService {
       await _userService.getUserData(refresh: true);
       await _goalService.resetGoals();
     } catch (_) {
-      // Signed in below regardless; see above.
+      // See above.
     }
-    await _auth.signInAs(id);
-    return _userService.getUserData();
+    state.value = AuthState.signedIn;
   }
 
-  /// Signs in as an existing backend user. Throws if the id is unknown.
-  Future<User> signInWithUserId(int id) async {
-    _auth.useUserIdForSetup(id);
+  Future<void> _registerMe(
+    String name,
+    String email,
+    Gender gender,
+    DateTime dateOfBirth,
+  ) async {
     try {
-      final user = await _userService.getUserData(refresh: true);
-      await _auth.signInAs(id);
-      return user;
-    } catch (_) {
-      await _auth.signOut();
-      _userService.clearCache();
-      rethrow;
+      await _userRepo.registerMe(
+        name: name,
+        email: email,
+        gender: gender,
+        dateOfBirth: dateOfBirth,
+      );
+    } on ApiException catch (e) {
+      if (!e.isConflict) rethrow;
+      // Either this login registered already (e.g. a retry after a timeout),
+      // which is fine, or the email belongs to another account.
+      try {
+        await _userService.getUserData(refresh: true);
+      } on ApiException {
+        throw ApiException(
+          status: 409,
+          code: 'CONFLICT',
+          message: 'That email is already used by another account',
+        );
+      }
     }
   }
 
@@ -80,14 +140,22 @@ class AccountService {
   Future<void> signOut() async {
     await _auth.signOut();
     _clearCaches();
+    state.value = AuthState.signedOut;
   }
 
-  /// Wires the API client to the auth service: auth headers on every call,
-  /// and sign-out when the server rejects the user.
+  /// Wires the API client to auth: auth headers on every call, sign-out when
+  /// the session is rejected, and profile completion when the backend has no
+  /// user for this login.
   void connectApiToAuth() {
     _api.headersProvider = _auth.authHeaders;
     _api.onUnauthorized = () {
-      if (_auth.signedIn.value) signOut();
+      if (state.value != AuthState.signedOut) signOut();
+    };
+    _api.onNotRegistered = () {
+      if (state.value == AuthState.signedIn) {
+        _clearCaches();
+        state.value = AuthState.needsProfile;
+      }
     };
   }
 

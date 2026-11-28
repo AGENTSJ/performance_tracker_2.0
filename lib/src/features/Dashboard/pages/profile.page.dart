@@ -465,21 +465,7 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
           children: [
             _cardTitle("Account"),
             SizedBox(height: 12.h),
-            _infoRow(
-              "User ID",
-              "${user?.id ?? '-'}",
-              trailing: IconButton(
-                tooltip: 'Copy',
-                icon: Icon(Icons.copy_rounded, size: 18.sp, color: TEXT_SECONDARY),
-                onPressed: user == null
-                    ? null
-                    : () {
-                        Clipboard.setData(ClipboardData(text: '${user!.id}'));
-                        showSuccessToast('User ID copied');
-                      },
-              ),
-            ),
-            _infoRow("Email", user?.email ?? '-'),
+            _infoRow("Google account", user?.email ?? '-'),
             _infoRow(
               "Server",
               apiClient.baseUrl,
@@ -491,8 +477,8 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
             ),
             SizedBox(height: 6.h),
             Text(
-              "Use your user ID to sign in on another device. Your journal and "
-              "AI coach data stay on this device.",
+              "Sign in with the same Google account on another device. "
+              "Your journal and AI coach data stay on this device.",
               style: TextStyle(color: TEXT_SECONDARY, fontSize: 12.sp),
             ),
             SizedBox(height: 12.h),
@@ -692,7 +678,7 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
       );
     } else {
       showSuccessToast('Server changed');
-      // The same user id must exist on the new server.
+      // The same user must exist on the new server.
       await setUpProfilePageUi(refresh: true);
     }
     if (mounted) setState(() {});
@@ -705,7 +691,7 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
         backgroundColor: SURFACE2,
         title: const Text('Sign out'),
         content: Text(
-          'You can sign in again with your user ID (${user?.id ?? '-'}). '
+          'You can sign in again with Google. '
           'Your journal and AI coach data stay on this device.',
         ),
         actions: [

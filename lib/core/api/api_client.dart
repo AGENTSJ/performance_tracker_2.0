@@ -19,6 +19,9 @@ class ApiException implements Exception {
   static const networkError = 'NETWORK_ERROR';
   static const badResponse = 'BAD_RESPONSE';
 
+  /// The backend's code for a valid login that hasn't completed registration.
+  static const notRegistered = 'USER_NOT_REGISTERED';
+
   ApiException({
     required this.code,
     required this.message,
@@ -30,6 +33,7 @@ class ApiException implements Exception {
   bool get isNotFound => status == 404;
   bool get isConflict => status == 409;
   bool get isNetwork => code == networkError;
+  bool get isNotRegistered => code == notRegistered;
 
   /// A message fit to show the user, including field errors.
   String get userMessage {
@@ -51,12 +55,12 @@ class ApiException implements Exception {
 class ApiClient {
   static const _baseUrlKey = 'apiBaseUrl';
 
-  /// Default server. Override at build time with
-  /// `--dart-define=API_BASE_URL=http://192.168.1.10:8080`. 10.0.2.2 is the
-  /// host machine as seen from the Android emulator.
+  /// Default server: the dev machine on the local network. Override at build
+  /// time with `--dart-define=API_BASE_URL=http://10.0.2.2:8080` (10.0.2.2 is
+  /// the host machine as seen from the Android emulator).
   static const defaultBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8080',
+    defaultValue: 'http://192.168.1.5:8080',
   );
 
   static const _timeout = Duration(seconds: 20);
@@ -64,11 +68,16 @@ class ApiClient {
   final http.Client _http = http.Client();
   String _baseUrl = defaultBaseUrl;
 
-  /// Extra headers for every request, e.g. `X-User-ID` or `Authorization`.
+  /// Extra headers for every request (the `Authorization` bearer token).
   Future<Map<String, String>> Function()? headersProvider;
 
-  /// Called when the server rejects the caller (401), e.g. to sign out.
+  /// Called when the caller isn't signed in (401 from the server, or no
+  /// usable session for [headersProvider]), e.g. to sign out.
   void Function()? onUnauthorized;
+
+  /// Called when the server says the signed-in login has no registered user
+  /// (403 USER_NOT_REGISTERED), e.g. to show profile completion.
+  void Function()? onNotRegistered;
 
   String get baseUrl => _baseUrl;
 
@@ -125,7 +134,12 @@ class ApiClient {
     final request = http.Request(method, uri);
     request.headers['Accept'] = 'application/json';
     if (headersProvider != null) {
-      request.headers.addAll(await headersProvider!());
+      try {
+        request.headers.addAll(await headersProvider!());
+      } on ApiException catch (e) {
+        if (e.isUnauthorized) onUnauthorized?.call();
+        rethrow;
+      }
     }
     if (body != null) {
       request.headers['Content-Type'] = 'application/json';
@@ -181,6 +195,7 @@ class ApiClient {
           const {},
     );
     if (error.isUnauthorized) onUnauthorized?.call();
+    if (error.isNotRegistered) onNotRegistered?.call();
     throw error;
   }
 }

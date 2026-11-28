@@ -7,18 +7,17 @@ import 'package:performance_tracker/core/models/user.model.dart';
 class UserRepository {
   final _api = locator<ApiClient>();
 
-  /// Registers a user. Doesn't need auth; returns the new user's payload.
-  Future<Map<String, dynamic>> createUser({
+  /// Registers the signed-in Auth0 login as a user (`POST /user/me`). The
+  /// backend takes the auth ID from the token. Returns the new user's payload.
+  Future<Map<String, dynamic>> registerMe({
     required String name,
     required String email,
-    required String authId,
     required Gender gender,
     required DateTime dateOfBirth,
   }) async {
-    final data = await _api.post('/user/users', {
+    final data = await _api.post('/user/me', {
       'name': name.trim(),
       'email': email.trim(),
-      'authId': authId,
       'gender': gender.name,
       'dateOfBirth': apiDate(dateOfBirth),
     });

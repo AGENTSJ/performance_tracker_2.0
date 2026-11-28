@@ -45,11 +45,9 @@ final GetIt locator = GetIt.instance;
 
 setUpDependencyInjection()
 {
-  // API and auth. DevAuthService is the temporary X-User-ID sign-in; swap
-  // the AuthService registration for an Auth0 implementation later.
+  // API and auth (Google login through Auth0).
   locator.registerLazySingleton<ApiClient>(()=>ApiClient());
-  locator.registerLazySingleton<DevAuthService>(()=>DevAuthService());
-  locator.registerLazySingleton<AuthService>(()=>locator<DevAuthService>());
+  locator.registerLazySingleton<AuthService>(()=>AuthService());
   locator.registerLazySingleton<AccountService>(()=>AccountService());
 
   locator.registerLazySingleton<FoodService>(()=>FoodService());
