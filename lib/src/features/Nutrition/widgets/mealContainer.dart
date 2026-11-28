@@ -9,6 +9,7 @@ import 'package:performance_tracker/core/services/day.service.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/foodEntry.page.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/mealTracker.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 
 class MealContainer extends StatefulWidget {
   final Meal meal;
@@ -171,18 +172,29 @@ class _MealContainerState extends State<MealContainer>
                                         ),
                                         SizedBox(width: 15.w),
                                         GestureDetector(
-                                          onTap: () {
-                                            removeFoodFromMeal(food);
-                                          },
+                                          onTap: _removing.contains(food)
+                                              ? null
+                                              : () {
+                                                  removeFoodFromMeal(food);
+                                                },
                                           child: Container(
                                             decoration: BoxDecoration(color: SURFACE2,shape: BoxShape.circle),
                                             child: Padding(
                                               padding: EdgeInsets.all(10.0.r),
-                                              child: Icon(
-                                                FontAwesomeIcons.xmark,
-                                                color: Colors.grey,
-                                                size: 15.w,
-                                              ),
+                                              child: _removing.contains(food)
+                                                  ? SizedBox(
+                                                      width: 15.w,
+                                                      height: 15.w,
+                                                      child: CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                        color: PRIMARY,
+                                                      ),
+                                                    )
+                                                  : Icon(
+                                                      FontAwesomeIcons.xmark,
+                                                      color: Colors.grey,
+                                                      size: 15.w,
+                                                    ),
                                             ),
                                           ),
                                         ),
@@ -207,6 +219,12 @@ class _MealContainerState extends State<MealContainer>
     );
   }
 
+  /// Foods whose removal is in flight (they show a spinner).
+  final Set<Food> _removing = {};
+
+  // The home page listens to DayService.changes and reloads after every
+  // log, edit or removal, so these only refresh this meal's own total.
+
   handleNavigation() async {
     await Navigator.push(
       context,
@@ -217,15 +235,21 @@ class _MealContainerState extends State<MealContainer>
     );
     if (!mounted) return;
     setState(() {
-      setCalories(true);
+      setCalories(false);
     });
   }
 
-  removeFoodFromMeal(Food food) {
+  Future<void> removeFoodFromMeal(Food food) async {
+    setState(() => _removing.add(food));
+    try {
+      await dayService.removeLoggedFood(widget.meal, food);
+    } catch (e) {
+      showErrorToast(e);
+    }
+    if (!mounted) return;
     setState(() {
-      widget.meal.foods = widget.meal.foods.where((e) => e != food).toList();
-      dayService.updateDayData(widget.day);
-      setCalories(true);
+      _removing.remove(food);
+      setCalories(false);
     });
   }
 
@@ -241,14 +265,21 @@ class _MealContainerState extends State<MealContainer>
 
   handleFoodClick(Food food) async {
     await Future.delayed(Duration(milliseconds: 150));
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => FoodEntryPage(food: food, isCreateMode: false),
+        builder: (context) => FoodEntryPage(
+          food: food,
+          isCreateMode: false,
+          meal: widget.meal,
+          day: widget.day,
+        ),
       ),
     );
-    dayService.updateDayData(widget.day);
-    setCalories(true);
-    setState(() {});
+    if (!mounted) return;
+    setState(() {
+      setCalories(false);
+    });
   }
 }

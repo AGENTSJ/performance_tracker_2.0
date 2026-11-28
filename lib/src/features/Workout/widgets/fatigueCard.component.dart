@@ -3,6 +3,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/fatigue.model.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/fatigue.service.dart';
@@ -20,8 +22,10 @@ class _FatigueCardState extends State<FatigueCard> {
   final _fatigueService = locator<FatigueService>();
   final _commonService = locator<CommonService>();
 
-  late Map<String, double> _today;
-  late List<DailyFatigue> _past;
+  Map<String, double> _today = {};
+  List<DailyFatigue> _past = [];
+  bool _loading = true;
+  Object? _error;
 
   @override
   void initState() {
@@ -29,9 +33,20 @@ class _FatigueCardState extends State<FatigueCard> {
     _load();
   }
 
-  void _load() {
-    _today = _fatigueService.getDailyFatigue();
-    _past = _fatigueService.getPastFatigueDays(limit: 5);
+  /// Reloads every workout's logged sets (they may have changed elsewhere)
+  /// and calculates today's and past fatigue from them.
+  Future<void> _load() async {
+    try {
+      final fatigue = await _fatigueService.calculator(refresh: true);
+      final now = DateTime.now();
+      _today = fatigue.dailyFatigue(now);
+      _past = fatigue.pastDays(before: now, limit: 5);
+      _error = null;
+    } catch (e) {
+      _error = e;
+    }
+    _loading = false;
+    if (mounted) setState(() {});
   }
 
   double _total(Map<String, double> map) =>
@@ -46,6 +61,18 @@ class _FatigueCardState extends State<FatigueCard> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return SizedBox(height: 300.h, child: const Center(child: LoadingPage()));
+    }
+    if (_error != null) {
+      return ErrorRetryView(
+        error: _error!,
+        onRetry: () {
+          setState(() => _loading = true);
+          _load();
+        },
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: SURFACE2,

@@ -3,6 +3,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/routine.service.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/selectWorkout.dart';
@@ -19,16 +20,16 @@ class RoutineSelection extends StatefulWidget {
 
 class _RoutineSelectionState extends State<RoutineSelection> {
   var routineService = locator<RoutineService>();
-  List<Routine> routines = [];
-
-  @override
-  void initState() {
-    super.initState();
-    routines = routineService.getAllCustomRoutines();
-  }
 
   @override
   Widget build(BuildContext context) {
+    return AsyncBuilder<List<Routine>>(
+      load: () => routineService.getAllCustomRoutines(refresh: true),
+      builder: (context, routines) => _list(routines),
+    );
+  }
+
+  Widget _list(List<Routine> routines) {
     if (routines.isEmpty) {
       return Padding(
         padding: EdgeInsets.symmetric(vertical: 24.h, horizontal: 16.w),
@@ -72,9 +73,15 @@ class _RoutineSelectionState extends State<RoutineSelection> {
   }
 
   handleSaveRoutine(Routine selectedRoutine) async {
-    var workouts = await routineService.getRoutinesWorkouts(selectedRoutine);
-    widget.selectedWorkouts.addAll([...workouts]);
-    if (!mounted) return;
+    final workouts = await runWithLoader(
+      context,
+      () => routineService.getRoutinesWorkouts(selectedRoutine),
+    );
+    if (workouts == null || !mounted) return;
+    final present = widget.selectedWorkouts.map((w) => w.id).toSet();
+    widget.selectedWorkouts.addAll(
+      workouts.where((w) => present.add(w.id)),
+    );
     Navigator.of(context).pop();
   }
 }

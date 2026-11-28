@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/advice.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/advice.service.dart';
 
@@ -28,11 +30,15 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
   late final TextEditingController titleController;
   late final TextEditingController statementController;
   late final TextEditingController conditionController;
-  late AdviceSet adviceSet;
+  late AdviceStatus _status;
+  late AdviceCategory _category;
+  bool _saving = false;
+
   @override
   void initState() {
     super.initState();
-    adviceSet = widget.adviceSetF;
+    _status = widget.advice?.status ?? widget.adviceSetF.type;
+    _category = widget.advice?.category ?? AdviceCategory.training;
     titleController = TextEditingController(text: widget.advice?.title);
     statementController = TextEditingController(
       text: widget.advice?.adviceDesc,
@@ -51,47 +57,64 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
   }
 
   void _handleSubmit() async {
+    if (_saving) return;
     final title = titleController.text.trim();
     final statement = statementController.text.trim();
     final condition = conditionController.text.trim();
 
-    if (title.isNotEmpty && statement.isNotEmpty && condition.isNotEmpty) {
-      adviceSet.advices.add(
+    if (title.isEmpty || statement.isEmpty || condition.isEmpty) {
+      showErrorToast(
+        ApiException(
+          code: 'LOCAL',
+          message: 'Fill in the title, advice and conditions',
+        ),
+      );
+      return;
+    }
+    _saving = true;
+    final created = await runWithLoader(
+      context,
+      () => adviceService.createAdvice(
         Advice(
           title: title,
           adviceDesc: statement,
           conditions: condition,
           date: DateTime.now(),
+          category: _category,
+          status: _status,
         ),
-      );
-      await adviceService.updateAdvice(
-        adviceSet.key,
-        adviceSet,
-      );
-      widget.onUpdate();
-      Navigator.of(context).pop();
-    }
+      ),
+    );
+    _saving = false;
+    if (created == null || !mounted) return;
+    widget.onUpdate();
+    Navigator.of(context).pop();
   }
-  handleStatusChange(AdviceStatus value)async
-  {
-    if(widget.advice==null)return;
 
-    var valAdviceSet = await adviceService.getAdviceByStatus(value);
-    
-    adviceSet.advices.remove(widget.advice);
-    valAdviceSet.advices.add(widget.advice!);
-    await adviceService.updateAdvice(adviceSet.key, adviceSet);      
-    await adviceService.updateAdvice(valAdviceSet.key, valAdviceSet);      
-    adviceSet = valAdviceSet;
+  /// In add mode the status is just picked; for an existing advice it is
+  /// saved right away.
+  handleStatusChange(AdviceStatus value) async {
+    final advice = widget.advice;
+    if (advice == null) {
+      setState(() => _status = value);
+      return;
+    }
+    if (value == _status) return;
+    final saved = await runWithLoader(
+      context,
+      () => adviceService.updateAdviceStatus(advice, value),
+    );
+    if (saved == null) return;
+    _status = saved.status;
+    widget.onUpdate();
     refreshState();
   }
-  refreshState()
-  {
-    if(mounted) return;
-    setState(() {
-      
-    });
+
+  refreshState() {
+    if (!mounted) return;
+    setState(() {});
   }
+
   @override
   Widget build(BuildContext context) {
     final readonly = widget.readonly;
@@ -267,6 +290,59 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
                     children: [
                       Expanded(
                         child: Text(
+                          "Category:",
+                          style: TextStyle(fontWeight: FontWeight.w500,fontSize: 14.sp),
+                        ),
+                      ),
+                      Expanded(
+                        child: readonly
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(
+                                  _category.displayName,
+                                  style: TextStyle(color: TEXT_PRIMARY),
+                                ),
+                              )
+                            : DropdownButtonHideUnderline(
+                                child: DropdownButton2<AdviceCategory>(
+                                  isExpanded: true,
+                                  value: _category,
+                                  items: AdviceCategory.values.map((category) {
+                                    return DropdownMenuItem<AdviceCategory>(
+                                      value: category,
+                                      child: Text(
+                                        category.displayName,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(color: TEXT_PRIMARY),
+                                      ),
+                                    );
+                                  }).toList(),
+                                  onChanged: (value) {
+                                    if (value != null) {
+                                      setState(() => _category = value);
+                                    }
+                                  },
+                                  buttonStyleData: const ButtonStyleData(
+                                    padding: EdgeInsets.symmetric(horizontal: 12),
+                                    height: 40,
+                                  ),
+                                  menuItemStyleData: const MenuItemStyleData(height: 40),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SizedBox(height: 16),
+              Container(
+                decoration: BoxDecoration(color: SURFACE2,borderRadius: BorderRadius.circular(8.r)),
+                child: Padding(
+                  padding: EdgeInsets.all(14.0.r),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
                           "Select Status:",
                           style: TextStyle(fontWeight: FontWeight.w500,fontSize: 14.sp),
 
@@ -277,11 +353,11 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
                           child: DropdownButton2<AdviceStatus>(
                             isExpanded: true,
                             hint: Text("Choose",style: TextStyle(color: TEXT_PRIMARY),),
-                            value: adviceSet.type,
+                            value: _status,
                             items: AdviceStatus.values.map((status) {
                               return DropdownMenuItem<AdviceStatus>(
                                 value: status,
-                                child: Text(status.name,style: TextStyle(color: TEXT_PRIMARY),),
+                                child: Text(AdviceService.titles[status] ?? status.name,style: TextStyle(color: TEXT_PRIMARY),),
                               );
                             }).toList(),
                             onChanged: (value) {

@@ -5,6 +5,8 @@ import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/src/features/Nutrition/services/foods.service.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 
 class FoodManagementPage extends StatefulWidget {
   const FoodManagementPage({super.key});
@@ -18,6 +20,8 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
   final searchController = TextEditingController();
   List<Food> _allFoods = [];
   String _query = '';
+  bool _loading = true;
+  Object? _error;
 
   @override
   void initState() {
@@ -25,9 +29,25 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
     _loadFoods();
   }
 
-  void _loadFoods() {
-    _allFoods = foodService.getAllFoods();
-    setState(() {});
+  Future<void> _loadFoods({bool silent = false}) async {
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      _allFoods = await foodService.getAllFoods();
+      _error = null;
+    } catch (e) {
+      if (silent) {
+        showErrorToast(e);
+      } else {
+        _error = e;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _loading = false);
   }
 
   @override
@@ -75,10 +95,14 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
       ),
     );
 
-    if (confirmed != true) return;
-    await foodService.removeFood(food);
+    if (confirmed != true || !mounted) return;
+    final removed = await runWithLoader(
+      context,
+      () => foodService.removeFood(food).then((_) => true),
+    );
+    if (removed != true || !mounted) return;
     Fluttertoast.showToast(msg: '"${food.name}" removed');
-    _loadFoods();
+    setState(() => _allFoods.remove(food));
   }
 
   @override
@@ -128,13 +152,27 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
             ),
             SizedBox(height: 6.h),
             Expanded(
-              child: foods.isEmpty
-                  ? _emptyState()
-                  : ListView.separated(
-                      padding: EdgeInsets.only(bottom: 16.h),
-                      itemCount: foods.length,
-                      separatorBuilder: (_, __) => SizedBox(height: 8.h),
-                      itemBuilder: (context, i) => _foodTile(foods[i]),
+              child: _loading
+                  ? const Center(child: LoadingPage())
+                  : _error != null
+                  ? ErrorRetryView(error: _error!, onRetry: _loadFoods)
+                  : RefreshIndicator(
+                      onRefresh: () => _loadFoods(silent: true),
+                      child: foods.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: [
+                                SizedBox(height: 120.h),
+                                _emptyState(),
+                              ],
+                            )
+                          : ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: EdgeInsets.only(bottom: 16.h),
+                              itemCount: foods.length,
+                              separatorBuilder: (_, __) => SizedBox(height: 8.h),
+                              itemBuilder: (context, i) => _foodTile(foods[i]),
+                            ),
                     ),
             ),
           ],
@@ -177,11 +215,21 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
                 ],
               ),
             ),
-            IconButton(
-              onPressed: () => _confirmDelete(food),
-              icon: Icon(Icons.delete_outline, color: ACCENT, size: 20.sp),
-              tooltip: 'Delete',
-            ),
+            // App default foods are shared and can't be deleted.
+            if (food.isDefault)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: 8.w),
+                child: Text(
+                  'Default',
+                  style: TextStyle(color: TEXT_TERTIARY, fontSize: 11.sp),
+                ),
+              )
+            else
+              IconButton(
+                onPressed: () => _confirmDelete(food),
+                icon: Icon(Icons.delete_outline, color: ACCENT, size: 20.sp),
+                tooltip: 'Delete',
+              ),
           ],
         ),
       ),

@@ -1,39 +1,83 @@
-import 'package:hive/hive.dart';
-import 'package:performance_tracker/db.dart';
+import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/user.model.dart';
 
+/// The user account (`/user`) and physical profile history
+/// (`/user-physical-profile`).
 class UserRepository {
-  final _userBox = Hive.box<User>(Collections.users.value);
-  final userId = 1;
+  final _api = locator<ApiClient>();
 
-  Future<User?> getUser({int userId =1}) async
-  {
-    var users = _userBox.values.toList();
-    if(users.isEmpty)
-    {
-      return null;
-    }
-    return users[0];
+  /// Registers a user. Doesn't need auth; returns the new user's payload.
+  Future<Map<String, dynamic>> createUser({
+    required String name,
+    required String email,
+    required String authId,
+    required Gender gender,
+    required DateTime dateOfBirth,
+  }) async {
+    final data = await _api.post('/user/users', {
+      'name': name.trim(),
+      'email': email.trim(),
+      'authId': authId,
+      'gender': gender.name,
+      'dateOfBirth': apiDate(dateOfBirth),
+    });
+    return data as Map<String, dynamic>;
   }
 
-  updateUser(User user) async 
-  {
-    await _userBox.put(user.key, user);
+  /// The signed-in user's account.
+  Future<Map<String, dynamic>> getMe() async {
+    return await _api.get('/user/me') as Map<String, dynamic>;
   }
 
-  Future<User>addUser(User user) async
-  {
-    int key = await _userBox.add(user);
-    var newUser = await getUser(userId: key);
-    return newUser!;
+  Future<Map<String, dynamic>> updateMe({
+    required String name,
+    required Gender gender,
+    required DateTime dateOfBirth,
+  }) async {
+    final data = await _api.put('/user/me', {
+      'name': name.trim(),
+      'gender': gender.name,
+      'dateOfBirth': apiDate(dateOfBirth),
+    });
+    return data as Map<String, dynamic>;
   }
 
-  List<User> getAllUser()
-  {
-    return _userBox.values.toList();
+  /// The current physical profile, or null if the user has none.
+  Future<PhysicalProfile?> getActiveProfile() async {
+    final data = await _api.get('/user-physical-profile/physical-profiles/active');
+    return data == null
+        ? null
+        : PhysicalProfile.fromApi(data as Map<String, dynamic>);
   }
-  clearAllUser()async
-  {
-    await _userBox.clear();
+
+  /// The profile in effect on [date], or null.
+  Future<PhysicalProfile?> getProfileOn(DateTime date) async {
+    final data = await _api.get(
+      '/user-physical-profile/physical-profiles/on/${apiDate(date)}',
+    );
+    return data == null
+        ? null
+        : PhysicalProfile.fromApi(data as Map<String, dynamic>);
+  }
+
+  /// Profile history, newest first.
+  Future<List<PhysicalProfile>> listProfiles() async {
+    final data = await _api.get('/user-physical-profile/physical-profiles');
+    return asJsonList(data).map(PhysicalProfile.fromApi).toList();
+  }
+
+  /// Records a new profile, which becomes the active one.
+  Future<PhysicalProfile> addProfile({
+    required double height,
+    required double weight,
+    required ActivityLevel activityLevel,
+  }) async {
+    final data = await _api.post('/user-physical-profile/physical-profiles', {
+      'height': height,
+      'weight': weight,
+      'activityLevel': activityLevel.name,
+    });
+    return PhysicalProfile.fromApi(data as Map<String, dynamic>);
   }
 }

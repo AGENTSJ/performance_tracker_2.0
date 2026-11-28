@@ -115,7 +115,7 @@ class NutritionServiceProvider {
           quantity: quantity,
           imageUrl:imageUrl,
           servings: [
-            MeasuredUnit(value: quantity.value, unit: "serving")
+            FoodServing(id: 0, name: "serving", inGrams: quantity.value)
           ]
         ),
       );

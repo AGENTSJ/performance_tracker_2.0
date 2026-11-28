@@ -5,18 +5,28 @@ import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
-import 'package:performance_tracker/src/features/Nutrition/services/foods.service.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/core/models/day.model.dart';
+import 'package:performance_tracker/core/services/day.service.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/microNutrientList.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/extensions/double_extensions.dart';
 
+/// Pick how much of a food was eaten. In create mode "Add To Meal" logs it
+/// in [meal] of [day]; in update mode (a logged food) "Update Food" saves the
+/// new quantity and the delete action removes it from the meal.
 class FoodEntryPage extends StatefulWidget {
   final Food food;
   final bool isCreateMode;
+  final Meal? meal;
+  final Day? day;
   const FoodEntryPage({
     super.key,
     required this.food,
     required this.isCreateMode,
+    this.meal,
+    this.day,
   });
   @override
   State<StatefulWidget> createState() => _FoodEntryPageState();
@@ -26,20 +36,39 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
   var caloriesController = TextEditingController();
   Food? standard;
   var commonService = locator<CommonService>();
-  var foodService = locator<FoodService>();
+  var dayService = locator<DayService>();
   bool allowMicroScroll = false;
+
+  /// The food being edited. In update mode a copy of the logged food, so
+  /// leaving without saving changes nothing.
+  late final Food food = widget.isCreateMode
+      ? widget.food
+      : (widget.food.clone()..loggedFoodId = widget.food.loggedFoodId);
+
   @override
   void initState() {
     super.initState();
-    caloriesController.text = widget.food.quantity.value.round().toString();
-    standard = getStandardFood(widget.food);
+    caloriesController.text = food.quantity.value.round().toString();
+    standard = getStandardFood(food);
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      appBar: AppBar(backgroundColor: BACKGROUND, scrolledUnderElevation: 0,foregroundColor: TEXT_PRIMARY,),
+      appBar: AppBar(
+        backgroundColor: BACKGROUND,
+        scrolledUnderElevation: 0,
+        foregroundColor: TEXT_PRIMARY,
+        actions: [
+          if (!widget.isCreateMode && widget.meal != null)
+            IconButton(
+              tooltip: 'Remove from meal',
+              onPressed: removeFood,
+              icon: Icon(Icons.delete_outline, color: TEXT_SECONDARY),
+            ),
+        ],
+      ),
       body: Container(
         child: SingleChildScrollView(
           child: Padding(
@@ -60,7 +89,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                           height: 130,
                           child: Stack(
                             children: [
-                              // if(widget.food.imageUrl==null) ...[ // when image looks good
+                              // if(food.imageUrl==null) ...[ // when image looks good
                               Container(
                                 decoration: BoxDecoration(
                                   image: DecorationImage(
@@ -79,7 +108,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                                 child: Padding(
                                   padding: const EdgeInsets.all(8.0),
                                   child: Text(
-                                    widget.food.name,
+                                    food.name,
                                     style: TextStyle(
                                       color: CONT_BACKGROUND,
                                       fontSize: 18,
@@ -115,7 +144,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                                               ),
                                               SizedBox(width: 10),
                                               Text(
-                                                widget.food.quantity.unit,
+                                                food.quantity.unit,
                                                 style: TextStyle(
                                                   fontWeight: FontWeight.w600,
                                                 ),
@@ -199,7 +228,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                           ),
                         ),
                         Text(
-                          "${widget.food.macros.calories.safe.round().toString()} Cal",
+                          "${food.macros.calories.safe.round().toString()} Cal",
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 15,
@@ -237,7 +266,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                                   ],
                                 ),
                                 Text(
-                                  "${widget.food.macros.protein.safe.round().toString()} ${widget.food.quantity.unit}",
+                                  "${food.macros.protein.safe.round().toString()} ${food.quantity.unit}",
                                   style: TextStyle(fontWeight: FontWeight.w500),
                                 ),
                               ],
@@ -263,7 +292,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                                   ],
                                 ),
                                 Text(
-                                  "${widget.food.macros.carbohydrate.safe.round().toString()} ${widget.food.quantity.unit}",
+                                  "${food.macros.carbohydrate.safe.round().toString()} ${food.quantity.unit}",
                                   style: TextStyle(fontWeight: FontWeight.w500),
                                 ),
                               ],
@@ -289,7 +318,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                                   ],
                                 ),
                                 Text(
-                                  "${widget.food.macros.fat.safe.round().toString()} ${widget.food.quantity.unit}",
+                                  "${food.macros.fat.safe.round().toString()} ${food.quantity.unit}",
                                   style: TextStyle(fontWeight: FontWeight.w500),
                                 ),
                               ],
@@ -315,7 +344,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                                   ],
                                 ),
                                 Text(
-                                  "${widget.food.macros.fiber.safe.round().toString()} ${widget.food.quantity.unit}",
+                                  "${food.macros.fiber.safe.round().toString()} ${food.quantity.unit}",
                                   style: TextStyle(fontWeight: FontWeight.w500),
                                 ),
                               ],
@@ -354,7 +383,7 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
                             right: 12,
                           ),
                           child: microNutrientList(
-                            totalConsumed: widget.food.micros.microMap,
+                            totalConsumed: food.micros.microMap,
                             allowScroll: allowMicroScroll,
                           ),
                         ),
@@ -422,19 +451,62 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
     });
   }
 
-  addFood() {
-    Navigator.pop(context, widget.food);
+  /// Saves and closes. Create mode logs [food] in the meal; update mode
+  /// saves the logged food's new quantity. Without a meal (older callers)
+  /// the food is returned to the caller instead.
+  Future<void> addFood() async {
+    if (food.quantity.value <= 0) {
+      showErrorToast(
+        ApiException(code: 'LOCAL', message: 'Enter a quantity above 0'),
+      );
+      return;
+    }
+    final meal = widget.meal;
+    final day = widget.day;
+    if (meal == null || day == null) {
+      Navigator.pop(context, food);
+      return;
+    }
+    if (widget.isCreateMode) {
+      final logged = await runWithLoader(
+        context,
+        () => dayService.logFood(day, meal, food),
+      );
+      if (logged != null && mounted) Navigator.pop(context, logged);
+      return;
+    }
+    // Update mode edits a copy; the meal's entry changes only once saved.
+    final original = widget.food;
+    final previousQuantity = original.quantity.value;
+    original.quantity.value = food.quantity.value;
+    final saved = await runWithLoader(
+      context,
+      () => dayService.updateLoggedFood(meal, original).then((_) => true),
+    );
+    if (saved == true) {
+      if (mounted) Navigator.pop(context, true);
+    } else {
+      original.quantity.value = previousQuantity;
+    }
   }
 
-  removeFood() async{
-    await this.foodService.removeFood(this.widget.food);
-    Navigator.pop(context);
+  /// Removes this logged food from its meal (the catalog food stays).
+  Future<void> removeFood() async {
+    final meal = widget.meal;
+    if (meal == null) return;
+    final removed = await runWithLoader(
+      context,
+      () => dayService.removeLoggedFood(meal, widget.food).then((_) => true),
+    );
+    if (removed == true && mounted) Navigator.pop(context, true);
   }
 
-  getStandardFood(Food food) {
-    var baseQuant = food.quantity.value;
-
-    var newFood = Food(
+  /// [food] scaled to 1 g.
+  Food getStandardFood(Food food) {
+    final baseQuant = food.quantity.value;
+    return Food(
+      id: food.id,
+      userId: food.userId,
       name: food.name,
       macros: MacroNutrients(
         (food.macros.protein / baseQuant),
@@ -443,189 +515,41 @@ class _FoodEntryPageState extends State<FoodEntryPage> {
         (food.macros.fiber / baseQuant),
         (food.macros.calories / baseQuant),
       ),
-      micros: MicroNutrients(
-        vitaminA: food.micros.vitaminA != null
-            ? MeasuredUnit(
-                value: (food.micros.vitaminA!.value / baseQuant),
-                unit: food.micros.vitaminA!.unit,
-              )
-            : null,
-        vitaminC: food.micros.vitaminC != null
-            ? MeasuredUnit(
-                value: (food.micros.vitaminC!.value / baseQuant),
-                unit: food.micros.vitaminC!.unit,
-              )
-            : null,
-        vitaminD: food.micros.vitaminD != null
-            ? MeasuredUnit(
-                value: (food.micros.vitaminD!.value / baseQuant),
-                unit: food.micros.vitaminD!.unit,
-              )
-            : null,
-        vitaminE: food.micros.vitaminE != null
-            ? MeasuredUnit(
-                value: (food.micros.vitaminE!.value / baseQuant),
-                unit: food.micros.vitaminE!.unit,
-              )
-            : null,
-        vitaminK: food.micros.vitaminK != null
-            ? MeasuredUnit(
-                value: (food.micros.vitaminK!.value / baseQuant),
-                unit: food.micros.vitaminK!.unit,
-              )
-            : null,
-        thiamin: food.micros.thiamin != null
-            ? MeasuredUnit(
-                value: (food.micros.thiamin!.value / baseQuant),
-                unit: food.micros.thiamin!.unit,
-              )
-            : null,
-        riboflavin: food.micros.riboflavin != null
-            ? MeasuredUnit(
-                value: (food.micros.riboflavin!.value / baseQuant),
-                unit: food.micros.riboflavin!.unit,
-              )
-            : null,
-        niacin: food.micros.niacin != null
-            ? MeasuredUnit(
-                value: (food.micros.niacin!.value / baseQuant),
-                unit: food.micros.niacin!.unit,
-              )
-            : null,
-        vitaminB6: food.micros.vitaminB6 != null
-            ? MeasuredUnit(
-                value: (food.micros.vitaminB6!.value / baseQuant),
-                unit: food.micros.vitaminB6!.unit,
-              )
-            : null,
-        folate: food.micros.folate != null
-            ? MeasuredUnit(
-                value: (food.micros.folate!.value / baseQuant),
-                unit: food.micros.folate!.unit,
-              )
-            : null,
-        vitaminB12: food.micros.vitaminB12 != null
-            ? MeasuredUnit(
-                value: (food.micros.vitaminB12!.value / baseQuant),
-                unit: food.micros.vitaminB12!.unit,
-              )
-            : null,
-        pantothenicAcid: food.micros.pantothenicAcid != null
-            ? MeasuredUnit(
-                value: (food.micros.pantothenicAcid!.value / baseQuant),
-                unit: food.micros.pantothenicAcid!.unit,
-              )
-            : null,
+      micros: MicroNutrients.fromCodes(
+        food.micros.byCode.map(
+          (code, m) => MapEntry(
+            code,
+            m == null ? null : MeasuredUnit(value: m.value / baseQuant, unit: m.unit),
+          ),
+        ),
       ),
       quantity: MeasuredUnit(
         value: (food.quantity.value / baseQuant),
         unit: food.quantity.unit,
       ),
-      servings: [],
+      servings: food.servings,
     );
-
-    return newFood;
   }
 
-  updateFood(double newQuant) {
+  /// Scales [food]'s macros and micros to [newQuant] grams.
+  void updateFood(double newQuant) {
     newQuant = newQuant.safe;
-    widget.food.macros.protein = (standard!.macros.protein * newQuant);
-    widget.food.macros.carbohydrate =
-        (standard!.macros.carbohydrate * newQuant);
-    widget.food.macros.fat = (standard!.macros.fat * newQuant);
-    widget.food.macros.fiber = (standard!.macros.fiber * newQuant);
-    widget.food.macros.calories = (standard!.macros.calories * newQuant);
+    food.macros.protein = (standard!.macros.protein * newQuant);
+    food.macros.carbohydrate = (standard!.macros.carbohydrate * newQuant);
+    food.macros.fat = (standard!.macros.fat * newQuant);
+    food.macros.fiber = (standard!.macros.fiber * newQuant);
+    food.macros.calories = (standard!.macros.calories * newQuant);
 
-    // Update micros directly
-    void updateMicro(
-      MeasuredUnit? target,
-      MeasuredUnit? std,
-      String unit,
-      double newQuant,
-    ) {
+    // Every micro, in place so the micro list (built on these objects) updates.
+    final standardMicros = standard!.micros.byCode;
+    food.micros.byCode.forEach((code, target) {
+      final std = standardMicros[code];
       if (target != null && std != null) {
-        // target.value = std.value * newQuant;
         target.value = double.parse((std.value * newQuant).toStringAsFixed(2));
-        ;
-        target.unit = unit;
       }
-    }
+    });
 
-    updateMicro(
-      widget.food.micros.vitaminA,
-      standard!.micros.vitaminA,
-      widget.food.micros.vitaminA?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.vitaminC,
-      standard!.micros.vitaminC,
-      widget.food.micros.vitaminC?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.vitaminD,
-      standard!.micros.vitaminD,
-      widget.food.micros.vitaminD?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.vitaminE,
-      standard!.micros.vitaminE,
-      widget.food.micros.vitaminE?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.vitaminK,
-      standard!.micros.vitaminK,
-      widget.food.micros.vitaminK?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.thiamin,
-      standard!.micros.thiamin,
-      widget.food.micros.thiamin?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.riboflavin,
-      standard!.micros.riboflavin,
-      widget.food.micros.riboflavin?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.niacin,
-      standard!.micros.niacin,
-      widget.food.micros.niacin?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.vitaminB6,
-      standard!.micros.vitaminB6,
-      widget.food.micros.vitaminB6?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.folate,
-      standard!.micros.folate,
-      widget.food.micros.folate?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.vitaminB12,
-      standard!.micros.vitaminB12,
-      widget.food.micros.vitaminB12?.unit ?? '',
-      newQuant,
-    );
-    updateMicro(
-      widget.food.micros.pantothenicAcid,
-      standard!.micros.pantothenicAcid,
-      widget.food.micros.pantothenicAcid?.unit ?? '',
-      newQuant,
-    );
-
-    // Update baseUnit directly
-    widget.food.quantity.value = newQuant;
+    food.quantity.value = newQuant;
   }
 
   @override

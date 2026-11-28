@@ -4,6 +4,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/addVolumeDialog.dart';
@@ -39,12 +41,22 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
     setUpUi();
   }
 
+  Object? loadError;
+
+  /// The workout shown: the one passed in, or in create mode the workout
+  /// created from it (null until saved).
+  Workout get w => workout ?? widget.workout;
+
+  /// Default workouts are read-only: only sets, note and drop are the user's.
+  bool get canEditDefinition => !w.isDefault;
+
   setUpUi() async {
     workNameController.text = widget.workout.name;
-    workDescriptionController.text = widget.workout.desc;
-    if (widget.workout.sets.isNotEmpty) {
-      selectedSetForProgress = widget.workout.sets[0];
+    workDescriptionController.text = widget.workout.note ?? '';
+    if (w.sets.isNotEmpty) {
+      selectedSetForProgress = w.sets[0];
     }
+    await _load();
     workDescriptionController.addListener(() {
       if (!isEditModeOn) {
         setState(() {
@@ -52,10 +64,22 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
         });
       }
     });
-    if (widget.isCreateMode) {
-      workout = await workoutService.addWorkout(widget.workout);
-    } else {
-      workout = widget.workout;
+  }
+
+  /// Creates the workout (create mode) or loads its note and drop.
+  Future<void> _load() async {
+    try {
+      if (widget.isCreateMode) {
+        workout ??= await workoutService.addWorkout(widget.workout);
+        workNameController.text = workout!.name;
+      } else {
+        workout = await workoutService.loadDetails(widget.workout);
+        workDescriptionController.text = workout!.note ?? '';
+        isEditModeOn = false;
+      }
+      loadError = null;
+    } catch (e) {
+      loadError = e;
     }
     setEnabledSets();
     refreshState();
@@ -63,7 +87,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
 
   setEnabledSets() {
     enabledSets = [];
-    for (var set in widget.workout.sets) {
+    for (var set in w.sets) {
       if (set.enabled) {
         enabledSets.add(set);
       }
@@ -78,25 +102,35 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
       builder: (_) => const AddVolumeDialog(),
     );
 
-    if (vol == null) return;
+    if (vol == null || !mounted) return;
 
-    widget.workout.volumes.add(vol);
-
-    await workoutService.updateWorkout(widget.workout);
-
+    final before = List<WorkoutVolume>.of(w.volumes);
+    w.volumes.add(vol);
+    final saved = await runWithLoader(context, () async {
+      await workoutService.updateWorkout(w);
+      return true;
+    });
+    if (saved == null) w.volumes = before;
     refreshState();
   }
 
   handleRemoveVolume(WorkoutVolume vol) async {
-    widget.workout.volumes.remove(vol);
-    await workoutService.updateWorkout(widget.workout);
+    final before = List<WorkoutVolume>.of(w.volumes);
+    w.volumes.remove(vol);
+    final saved = await runWithLoader(context, () async {
+      await workoutService.updateWorkout(w);
+      return true;
+    });
+    if (saved == null) w.volumes = before;
     refreshState();
   }
 
   /// [percentDrop] null resets the workout to the default drop per set.
   handlePercentDropChanged(double? percentDrop) async {
-    widget.workout.percentDrop = percentDrop;
-    await workoutService.updateWorkout(widget.workout);
+    await runWithLoader(
+      context,
+      () => workoutService.setPercentDrop(w, percentDrop),
+    );
     refreshState();
   }
 
@@ -110,7 +144,17 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
           title: const Text('Workout Details'),
           scrolledUnderElevation: 0,
         ),
-        body: Padding(
+        body: workout == null
+            ? (loadError == null
+                  ? const LoadingPage()
+                  : ErrorRetryView(
+                      error: loadError!,
+                      onRetry: () {
+                        setState(() => loadError = null);
+                        _load();
+                      },
+                    ))
+            : Padding(
           padding: EdgeInsets.all(14.0.w),
           child: SingleChildScrollView(
             child: Column(
@@ -151,6 +195,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                                         ),
                                       ),
                                     ),
+                                    if (canEditDefinition)
                                     Expanded(
                                       child: TextButton(
                                         onPressed: () {
@@ -170,10 +215,36 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                     ],
                   ),
                 ),
+                if (w.desc.trim().isNotEmpty) ...[
+                  SizedBox(height: 8.h),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8.w),
+                      child: Text(
+                        w.desc,
+                        style: TextStyle(color: TEXT_SECONDARY, fontSize: 13.sp),
+                      ),
+                    ),
+                  ),
+                ],
+                if (w.isDefault) ...[
+                  SizedBox(height: 6.h),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8.w),
+                      child: Text(
+                        "Default workout \u00b7 sets, notes and drop are yours",
+                        style: TextStyle(color: TEXT_TERTIARY, fontSize: 11.sp),
+                      ),
+                    ),
+                  ),
+                ],
                 SizedBox(height: 20.h),
                 // sets
                 SetDetailsComponent(
-                  workout: widget.workout,
+                  workout: w,
                   onSetUpdated: (updated) {
                     handleSetUpdated();
                   },
@@ -207,6 +278,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                                   fontSize: 15.sp,
                                 ),
                               ),
+                              if (canEditDefinition)
                               TextButton(
                                 onPressed: () {
                                   handleAddVolume();
@@ -228,14 +300,14 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                       ),
                       Column(
                         children: [
-                          if (widget.workout.volumes.isEmpty) ...[
+                          if (w.volumes.isEmpty) ...[
                             SizedBox(
                               height: 100.h,
                               width: double.infinity,
                               child: empty,
                             ),
                           ] else
-                            ...widget.workout.volumes.map(
+                            ...w.volumes.map(
                               (vol) => Container(
                                 decoration: BoxDecoration(
                                   border: Border(
@@ -264,6 +336,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                                           mainAxisAlignment:
                                               MainAxisAlignment.end,
                                           children: [
+                                            if (canEditDefinition)
                                             TextButton(
                                               onPressed: () {
                                                 handleRemoveVolume(vol);
@@ -301,7 +374,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                 SizedBox(height: 20.h),
                 // Drop per set
                 PercentDropCard(
-                  workout: widget.workout,
+                  workout: w,
                   onChanged: handlePercentDropChanged,
                 ),
                 SizedBox(height: 20.h),
@@ -349,7 +422,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: SURFACE,
-                            hintText: "Add some notes about this workout",
+                            hintText: "Add your notes about this workout",
                             border: OutlineInputBorder(
                               borderSide: BorderSide.none,
                             ),
@@ -490,7 +563,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                                             color: TEXT_SECONDARY,
                                           ),
                                         ),
-                                        items: widget.workout.sets.map((
+                                        items: w.sets.map((
                                           WorkSet workSet,
                                         ) {
                                           return DropdownMenuItem<WorkSet>(
@@ -588,7 +661,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                                   child: ProgressChart(
                                     isFatigueAdjusted: adjustFatigue,
                                     set: selectedSetForProgress!,
-                                    workout: widget.workout,
+                                    workout: w,
                                     // Keyed by the set itself: sets can share
                                     // a weight, so a weight-based key let a
                                     // switch between them keep the old chart.
@@ -630,6 +703,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                     ],
                   ),
                 ),
+                if (canEditDefinition) ...[
                 SizedBox(height: 20.h),
                 Row(
                   children: [
@@ -676,11 +750,12 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                     ),
                   ],
                 ),
+                ],
               ],
             ),
           ),
         ),
-        bottomNavigationBar: isEditModeOn
+        bottomNavigationBar: isEditModeOn && workout != null
             ? Padding(
                 padding: EdgeInsets.all(10.w),
                 child: ElevatedButton(
@@ -702,13 +777,38 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
   }
 
   void handleSetUpdated() {
+    // Keep the progress dropdown pointing at a set that still exists.
+    if (selectedSetForProgress == null ||
+        !w.sets.contains(selectedSetForProgress)) {
+      selectedSetForProgress = w.sets.isEmpty ? null : w.sets.first;
+    }
+    setEnabledSets();
     refreshState();
   }
 
-  handleUpdateWorkout() {
-    workout?.name = workNameController.text;
-    workout?.desc = workDescriptionController.text;
-    workoutService.updateWorkout(workout!);
+  handleUpdateWorkout() async {
+    final current = workout;
+    if (current == null) return;
+    final name = workNameController.text.trim();
+    final note = workDescriptionController.text;
+    final saved = await runWithLoader(context, () async {
+      if (canEditDefinition && name.isNotEmpty && name != current.name) {
+        final oldName = current.name;
+        current.name = name;
+        try {
+          await workoutService.updateWorkout(current);
+        } catch (_) {
+          current.name = oldName;
+          rethrow;
+        }
+      }
+      if (note.trim() != (current.note ?? '').trim()) {
+        await workoutService.saveNote(current, note);
+      }
+      return true;
+    });
+    if (saved == null) return;
+    workNameController.text = current.name;
     isEditModeOn = false;
     isNameEdit = false;
     refreshState();
@@ -716,10 +816,12 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
 
   handleRemove() async {
     bool remove = await showConfirmation(context) ?? false;
-    if (remove) {
-      workoutService.removeWorkout(workout!);
-      Navigator.of(context).pop(true);
-    }
+    if (!remove || !mounted) return;
+    final removed = await runWithLoader(context, () async {
+      await workoutService.removeWorkout(w);
+      return true;
+    });
+    if (removed == true && mounted) Navigator.of(context).pop(true);
   }
 
   Future<bool?> showConfirmation(BuildContext context) async {

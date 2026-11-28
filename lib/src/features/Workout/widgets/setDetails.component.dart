@@ -3,6 +3,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/setDetailsRow.component.dart';
@@ -49,11 +51,10 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
   List<WorkSet> get enabledSets =>
       widget.workout.sets.where((set) => set.enabled).toList();
 
-  setSets(bool setsUpdated) async {
-    if (setsUpdated) {
-      var work = await workoutService.getWorkOutById(widget.workout.key);
-      widget.workout.sets = work!.sets;
-    }
+  /// Sets are updated in place by WorkoutService; just redraw and let the
+  /// parent know (its progress chart and PR depend on them).
+  setSets(bool setsUpdated) {
+    widget.onSetUpdated(setsUpdated);
     refreshState();
   }
 
@@ -96,7 +97,7 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
                       TextButton(
                         onPressed: () {
                           showTrack = false;
-                          setSets(true);
+                          setSets(false);
                         },
                         style: !showTrack
                             ? enabledButtonDecor
@@ -114,8 +115,7 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
                     onPressed: () async {
                       var weight = await showMaterialNumberInput(context);
                       if (weight != null) {
-                        handleAddNewSet(weight);
-                        widget.onSetUpdated(true);
+                        await handleAddNewSet(weight);
                       }
                     },
                     style: enabledButtonDecor,
@@ -281,7 +281,7 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
                       children: [
                         ...(showTrack ? enabledSets : widget.workout.sets).map(
                           (set) => SetDetailRowComponent(
-                            key: ObjectKey(set),
+                            key: ValueKey(set.id),
                             set: set,
                             showTrack: showTrack,
                             workout: widget.workout,
@@ -336,10 +336,25 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
     );
   }
 
-  handleAddNewSet(double weight) {
-    var set = WorkSet(value: weight, history: [], pr: 0, enabled: true);
-    widget.workout.sets.add(set);
-    workoutService.updateWorkout(widget.workout);
+  Future<void> handleAddNewSet(double weight) async {
+    if (weight < 0 || weight > 1000) {
+      showErrorToast(
+        ApiException(code: 'LOCAL', message: 'Weight must be 0 to 1000 kg'),
+      );
+      return;
+    }
+    if (widget.workout.sets.any((s) => s.value == weight)) {
+      showErrorToast(
+        ApiException(code: 'LOCAL', message: 'A $weight kg set already exists'),
+      );
+      return;
+    }
+    final added = await runWithLoader(
+      context,
+      () => workoutService.addSet(widget.workout, weight),
+    );
+    if (added == null) return;
+    widget.onSetUpdated(true);
     refreshState();
   }
 

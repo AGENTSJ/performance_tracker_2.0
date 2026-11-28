@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/routine.service.dart';
 import 'package:performance_tracker/src/features/Workout/pages/routine.details.dart';
@@ -18,34 +20,52 @@ class RoutinesPageState extends State<RoutinesPage> {
   List<Routine> routines = [];
   List<Routine> customRoutines = [];
   List<Routine> sortedRoutines = [];
+  bool isLoaded = false;
+  Object? loadError;
   @override
   void initState() {
     setRoutineUi();
     super.initState();
   }
 
-  setRoutineUi() async {
-    routines = routineService.getAllAutoRoutines();
-    routines.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    customRoutines = routineService.getAllCustomRoutines();
+  /// Loads custom routines and the sessions of the last 30 days.
+  Future<void> setRoutineUi() async {
+    try {
+      final results = await Future.wait([
+        routineService.getAllAutoRoutines(),
+        routineService.getAllCustomRoutines(refresh: true),
+      ]);
+      routines = results[0]
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      customRoutines = results[1];
+      loadError = null;
+    } catch (e) {
+      loadError = e;
+    }
+    isLoaded = true;
+    refreshState();
   }
 
   handleAddRoutine() async {
     String? name = await showRoutineNamePopUp();
-    if (name == null || name.isEmpty) {
+    if (name == null || name.trim().isEmpty || !mounted) {
       return;
     }
-    await routineService.addRoutine(
-      Routine(
-        name: name,
-        workoutsIds: [],
-        createdAt: DateTime.now(),
-        isCustom: true,
-        desc: '',
+    // A taken name comes back as a conflict, shown as a toast.
+    final created = await runWithLoader(
+      context,
+      () => routineService.addRoutine(
+        Routine(
+          name: name.trim(),
+          workoutsIds: [],
+          createdAt: DateTime.now(),
+          isCustom: true,
+          desc: '',
+        ),
       ),
     );
-    setRoutineUi();
-    setState(() {});
+    if (created == null) return;
+    await setRoutineUi();
   }
 
   refreshState() {
@@ -94,7 +114,20 @@ class RoutinesPageState extends State<RoutinesPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text("Routines"), backgroundColor: BACKGROUND,scrolledUnderElevation: 0,foregroundColor: TEXT_PRIMARY,),
-      body: Padding(
+      body: !isLoaded
+          ? const LoadingPage()
+          : loadError != null
+          ? ErrorRetryView(
+              error: loadError!,
+              onRetry: () {
+                setState(() => isLoaded = false);
+                setRoutineUi();
+              },
+            )
+          : RefreshIndicator(
+      color: PRIMARY,
+      onRefresh: setRoutineUi,
+      child: Padding(
         padding: EdgeInsets.all(14.r),
         child: SingleChildScrollView(
           physics: AlwaysScrollableScrollPhysics(),
@@ -226,9 +259,18 @@ class RoutinesPageState extends State<RoutinesPage> {
                   ],
                 ),
               ),
+              if (routines.isEmpty)
+                Padding(
+                  padding: EdgeInsets.all(20.r),
+                  child: Text(
+                    "No workouts in the last 30 days",
+                    style: TextStyle(color: TEXT_TERTIARY),
+                  ),
+                ),
             ],
           ),
         ),
+      ),
       ),
       floatingActionButton: FloatingActionButton(
         elevation: 0,
@@ -249,7 +291,6 @@ class RoutinesPageState extends State<RoutinesPage> {
             RoutineDetails(routine: routine, isCreateMode: false),
       ),
     );
-    setRoutineUi();
-    refreshState();
+    await setRoutineUi();
   }
 }

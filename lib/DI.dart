@@ -1,10 +1,13 @@
 import 'package:get_it/get_it.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/core/auth/auth.service.dart';
+import 'package:performance_tracker/core/repositories/activity.repository.dart';
+import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/src/features/Workout/repositories/advice.repository.dart';
 import 'package:performance_tracker/src/features/Coach/repositories/conversation.respository.dart';
 import 'package:performance_tracker/core/services/dataAdaptation.service.dart';
 import 'package:performance_tracker/core/repositories/day.repository.dart';
 import 'package:performance_tracker/core/repositories/userGoal.repository.dart';
-import 'package:performance_tracker/src/features/Workout/repositories/fatigue.repository.dart';
 import 'package:performance_tracker/src/features/Nutrition/repositories/food.repository.dart';
 import 'package:performance_tracker/src/features/Journal/repositories/journal.repository.dart';
 import 'package:performance_tracker/src/features/Dashboard/repositories/journey.repository.dart';
@@ -27,8 +30,6 @@ import 'package:performance_tracker/src/features/Journal/services/journal.servic
 import 'package:performance_tracker/src/features/Dashboard/services/journey.service.dart';
 import 'package:performance_tracker/core/services/key.service.dart';
 import 'package:performance_tracker/core/services/log.service.dart';
-import 'package:performance_tracker/core/services/maintainance.service.dart';
-import 'package:performance_tracker/core/services/migration.service.dart';
 import 'package:performance_tracker/src/features/Coach/services/report.service.dart';
 import 'package:performance_tracker/core/services/rest.service.dart';
 import 'package:performance_tracker/src/features/Nutrition/services/nutritionInfoProvide.service.dart';
@@ -44,6 +45,13 @@ final GetIt locator = GetIt.instance;
 
 setUpDependencyInjection()
 {
+  // API and auth. DevAuthService is the temporary X-User-ID sign-in; swap
+  // the AuthService registration for an Auth0 implementation later.
+  locator.registerLazySingleton<ApiClient>(()=>ApiClient());
+  locator.registerLazySingleton<DevAuthService>(()=>DevAuthService());
+  locator.registerLazySingleton<AuthService>(()=>locator<DevAuthService>());
+  locator.registerLazySingleton<AccountService>(()=>AccountService());
+
   locator.registerLazySingleton<FoodService>(()=>FoodService());
   locator.registerLazySingleton<RestService>(()=>RestService());
   locator.registerLazySingleton<AiService>(()=>AiService());
@@ -57,8 +65,6 @@ setUpDependencyInjection()
   locator.registerLazySingleton<WorkoutService>(()=>WorkoutService());
   locator.registerLazySingleton<FatigueService>(()=>FatigueService());
   locator.registerLazySingleton<RoutineService>(()=>RoutineService());
-  locator.registerLazySingleton<MaintainanceService>(()=>MaintainanceService());
-  locator.registerLazySingleton<MigrationService>(()=>MigrationService());
   locator.registerLazySingleton<DataService>(()=>DataService());
   locator.registerLazySingleton<HealthService>(()=>HealthService());
   locator.registerLazySingleton<TrainerAgentService>(()=>TrainerAgentService());
@@ -77,8 +83,9 @@ setUpDependencyInjection()
   locator.registerLazySingleton<ReportRepository>(()=>ReportRepository());
   locator.registerLazySingleton<FoodRepository>(()=>FoodRepository());
   locator.registerLazySingleton<DayRepository>(()=>DayRepository());
+  locator.registerLazySingleton<DayCommentsRepository>(()=>DayCommentsRepository());
+  locator.registerLazySingleton<ActivityRepository>(()=>ActivityRepository());
   locator.registerLazySingleton<UserGoalRepository>(()=>UserGoalRepository());
-  locator.registerLazySingleton<FatigueRepository>(()=>FatigueRepository());
   locator.registerLazySingleton<UserRepository>(()=>UserRepository());
   locator.registerLazySingleton<RoutineRepository>(()=>RoutineRepository());
   locator.registerLazySingleton<JourneyRepository>(()=>JourneyRepository());

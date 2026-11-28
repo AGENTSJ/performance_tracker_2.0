@@ -12,6 +12,7 @@ import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/selectWorkout.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/workout.component.dart';
 import 'package:performance_tracker/src/features/Workout/pages/advices.page.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/pages/workouts.page.dart';
 import 'package:performance_tracker/src/features/Workout/pages/routines.page.dart';
@@ -44,19 +45,39 @@ class TrainingModulePageState extends State<TrainingModulePage> {
   List<Workout> workouts = [];
   User? user;
   bool isLoaded = false;
+  Object? loadError;
   @override
   void initState() {
     setRoutineUi();
     super.initState();
   }
 
-  setRoutineUi() async {
-    user = await userService.getUserData();
-    routine = routineService.getDayRoutine(DateTime.now());
-    workouts = await routineService.getRoutinesWorkouts(routine!);
-    isLoaded = true;
-    await Future.delayed(Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS));
+  /// Loads today's session (the day's routine) and its workouts.
+  Future<void> setRoutineUi() async {
+    try {
+      final results = await Future.wait([
+        userService.getUserData(),
+        routineService.getDayRoutine(DateTime.now()),
+      ]);
+      user = results[0] as User;
+      routine = results[1] as Routine;
+      workouts = await routineService.getRoutinesWorkouts(routine!);
+      loadError = null;
+    } catch (e) {
+      loadError = e;
+    }
+    if (!isLoaded) {
+      isLoaded = true;
+      await Future.delayed(
+        Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS),
+      );
+    }
     refreshState();
+  }
+
+  Future<void> _retry() async {
+    setState(() => isLoaded = false);
+    await setRoutineUi();
   }
 
   refreshState() {
@@ -75,305 +96,299 @@ class TrainingModulePageState extends State<TrainingModulePage> {
         title: Padding(
           padding: EdgeInsets.symmetric(vertical: 12.0.r),
           child: Text(
-            "Hi, ${user?.name ?? "" }",
+            "Hi, ${user?.name ?? ""}",
             style: TextStyle(fontWeight: FontWeight.w500, fontSize: 23.sp),
           ),
         ),
       ),
       body: !isLoaded
           ? LoadingPage()
-          : SingleChildScrollView(
-              physics: AlwaysScrollableScrollPhysics(),
-              child: Padding(
-                padding: EdgeInsets.all(14.0.w),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(height: 10.h),
-                    Text(
-                      "Manage",
-                      style: TextStyle(
-                        fontSize: 16.sp,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                    SizedBox(height: 20),
-                    SingleChildScrollView(
-                      physics: AlwaysScrollableScrollPhysics(),
-                      scrollDirection: Axis.horizontal,
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Material(
-                                color: SURFACE2,
-                                borderRadius: BorderRadius.circular(12.r),
-                                child: InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => RoutinesPage(),
-                                      ),
-                                    );
-                                  },
-                                  child: SizedBox(
-                                    height: 60.h,
-                                    width: 140.w,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(14.0),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            FontAwesomeIcons.solidCalendar,
-                                            size: 16.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                          SizedBox(width: 20.w),
-                                          Text(
-                                            "Routines",
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: 10.w),
-                              Material(
-                                color: SURFACE2,
-                                borderRadius: BorderRadius.circular(12.r),
-                                child: InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => WorkoutsPage(),
-                                      ),
-                                    );
-                                  },
-                                  child: SizedBox(
-                                    height: 60.h,
-                                    width: 140.w,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(14.0),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            FontAwesomeIcons.layerGroup,
-                                            size: 16.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                          SizedBox(width: 20.w),
-                                          Text(
-                                            "Workouts",
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: 10.w),
-                              Material(
-                                color: SURFACE2,
-                                borderRadius: BorderRadius.circular(12.r),
-                                child: InkWell(
-                                  onTap: () {
-                                    handleNavigateToAdvices();
-                                  },
-                                  child: SizedBox(
-                                    height: 60.h,
-                                    width: 140.w,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(14.0),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            FontAwesomeIcons.brain,
-                                            size: 16.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                          SizedBox(width: 20.w),
-                                          Text(
-                                            "Advices",
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: 10.w),
-                              Material(
-                                color: SURFACE2,
-                                borderRadius: BorderRadius.circular(12.r),
-                                child: InkWell(
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => FatiguePage(),
-                                      ),
-                                    );
-                                  },
-                                  child: SizedBox(
-                                    height: 60.h,
-                                    width: 140.w,
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(14.0),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            FontAwesomeIcons.fireFlameCurved,
-                                            size: 16.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                          SizedBox(width: 20.w),
-                                          Text(
-                                            "Fatigue",
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(height: 20.h),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          "Todays workouts",
-                          style: TextStyle(
-                            fontSize: 16.sp,
-                            fontWeight: FontWeight.w500,
-                          ),
+          : loadError != null && routine == null
+          ? ErrorRetryView(error: loadError!, onRetry: _retry)
+          : RefreshIndicator(
+              color: PRIMARY,
+              onRefresh: setRoutineUi,
+              child: SingleChildScrollView(
+                physics: AlwaysScrollableScrollPhysics(),
+                child: Padding(
+                  padding: EdgeInsets.all(14.0.w),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(height: 10.h),
+                      Text(
+                        "Manage",
+                        style: TextStyle(
+                          fontSize: 16.sp,
+                          fontWeight: FontWeight.w500,
                         ),
-                        IconButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: PRIMARY,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            minimumSize: Size(5.w, 5.h),
-                          ),
-                          onPressed: () {
-                            handleAddWorkout();
-                          },
-                          icon: Icon(
-                            FontAwesomeIcons.plus,
-                            size: 15.sp,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 20.h),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: SURFACE2,
-                        borderRadius: BorderRadius.circular(8.r),
                       ),
-                      child: ReorderableListView(
-                        shrinkWrap: true,
-                        physics: NeverScrollableScrollPhysics(),
-                        onReorder: (oldIndex, newIndex) {
-                          if (newIndex > oldIndex) {
-                            newIndex -= 1;
-                          }
-                          var work = workouts.removeAt(oldIndex);
-                          var id = routine!.workoutsIds.removeAt(oldIndex);
-                          workouts.insert(newIndex, work);
-                          routine!.workoutsIds.insert(newIndex, id);
-                          routineService.updateRoutine(routine!);
-                          refreshState();
-                        },
-                        children: [
-                          ...workouts.map(
-                            (work) => Container(
-                              key: ValueKey(work),
-                              decoration: BoxDecoration(
-                                color: SURFACE2,
-                                border: Border(
-                                  bottom: BorderSide(color: BORDER_PRIMARY),
-                                ),
-                                borderRadius: BorderRadius.circular(8.r),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.all(1.0),
-                                child: Stack(
-                                  children: [
-                                    WorkoutComponent(
-                                      workout: work,
-                                      onUpdated: (value) {},
-                                    ),
-                                    Positioned(
-                                      right: 0,
-                                      bottom: 12.r,
-                                      child: IconButton(
-                                        onPressed: () {
-                                          handleRemoveWorkout(work);
-                                        },
-                                        style: ElevatedButton.styleFrom(
-                                          backgroundColor: SURFACE,
-                                        ),
-                                        icon: Icon(
-                                          FontAwesomeIcons.xmark,
-                                          size: 18.sp,
-                                          color: TEXT_SECONDARY,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-
-                    if (workouts.isEmpty) ...[
-                      Container(
-                        width: double.infinity,
-                        height: 100.h,
-                        decoration: BoxDecoration(
-                          color: SURFACE2,
-                          borderRadius: BorderRadius.circular(8.r),
-                        ),
+                      SizedBox(height: 20),
+                      SingleChildScrollView(
+                        physics: AlwaysScrollableScrollPhysics(),
+                        scrollDirection: Axis.horizontal,
                         child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(
-                              FontAwesomeIcons.faceGrinWink,
-                              color: TEXT_SECONDARY,
-                            ),
-                            SizedBox(height: 10.h),
-                            Text(
-                              "Add some workouts to get started",
-                              style: TextStyle(color: TEXT_TERTIARY),
+                            Row(
+                              children: [
+                                Material(
+                                  color: SURFACE2,
+                                  borderRadius: BorderRadius.circular(12.r),
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => RoutinesPage(),
+                                        ),
+                                      );
+                                    },
+                                    child: SizedBox(
+                                      height: 60.h,
+                                      width: 140.w,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14.0),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              FontAwesomeIcons.solidCalendar,
+                                              size: 16.sp,
+                                              color: TEXT_SECONDARY,
+                                            ),
+                                            SizedBox(width: 20.w),
+                                            Text(
+                                              "Routines",
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: 10.w),
+                                Material(
+                                  color: SURFACE2,
+                                  borderRadius: BorderRadius.circular(12.r),
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => WorkoutsPage(),
+                                        ),
+                                      );
+                                    },
+                                    child: SizedBox(
+                                      height: 60.h,
+                                      width: 140.w,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14.0),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              FontAwesomeIcons.layerGroup,
+                                              size: 16.sp,
+                                              color: TEXT_SECONDARY,
+                                            ),
+                                            SizedBox(width: 20.w),
+                                            Text(
+                                              "Workouts",
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: 10.w),
+                                Material(
+                                  color: SURFACE2,
+                                  borderRadius: BorderRadius.circular(12.r),
+                                  child: InkWell(
+                                    onTap: () {
+                                      handleNavigateToAdvices();
+                                    },
+                                    child: SizedBox(
+                                      height: 60.h,
+                                      width: 140.w,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14.0),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              FontAwesomeIcons.brain,
+                                              size: 16.sp,
+                                              color: TEXT_SECONDARY,
+                                            ),
+                                            SizedBox(width: 20.w),
+                                            Text(
+                                              "Advices",
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(width: 10.w),
+                                Material(
+                                  color: SURFACE2,
+                                  borderRadius: BorderRadius.circular(12.r),
+                                  child: InkWell(
+                                    onTap: () {
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => FatiguePage(),
+                                        ),
+                                      );
+                                    },
+                                    child: SizedBox(
+                                      height: 60.h,
+                                      width: 140.w,
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(14.0),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              FontAwesomeIcons.fireFlameCurved,
+                                              size: 16.sp,
+                                              color: TEXT_SECONDARY,
+                                            ),
+                                            SizedBox(width: 20.w),
+                                            Text(
+                                              "Fatigue",
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
                       ),
+                      SizedBox(height: 20.h),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            "Todays workouts",
+                            style: TextStyle(
+                              fontSize: 16.sp,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          IconButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: PRIMARY,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              minimumSize: Size(5.w, 5.h),
+                            ),
+                            onPressed: () {
+                              handleAddWorkout();
+                            },
+                            icon: Icon(
+                              FontAwesomeIcons.plus,
+                              size: 15.sp,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                      SizedBox(height: 20.h),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: SURFACE2,
+                          borderRadius: BorderRadius.circular(8.r),
+                        ),
+                        // Workouts stay in the order they were added.
+                        child: Column(
+                          children: [
+                            ...workouts.map(
+                              (work) => Container(
+                                key: ValueKey(work.id),
+                                decoration: BoxDecoration(
+                                  color: SURFACE2,
+                                  border: Border(
+                                    bottom: BorderSide(color: BORDER_PRIMARY),
+                                  ),
+                                  borderRadius: BorderRadius.circular(8.r),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(1.0),
+                                  child: Stack(
+                                    children: [
+                                      WorkoutComponent(
+                                        workout: work,
+                                        onUpdated: (value) {},
+                                      ),
+                                      Positioned(
+                                        right: 0,
+                                        bottom: 12.r,
+                                        child: IconButton(
+                                          onPressed: () {
+                                            handleRemoveWorkout(work);
+                                          },
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: SURFACE,
+                                          ),
+                                          icon: Icon(
+                                            FontAwesomeIcons.xmark,
+                                            size: 18.sp,
+                                            color: TEXT_SECONDARY,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      if (workouts.isEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          height: 100.h,
+                          decoration: BoxDecoration(
+                            color: SURFACE2,
+                            borderRadius: BorderRadius.circular(8.r),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                FontAwesomeIcons.faceGrinWink,
+                                color: TEXT_SECONDARY,
+                              ),
+                              SizedBox(height: 10.h),
+                              Text(
+                                "Add some workouts to get started",
+                                style: TextStyle(color: TEXT_TERTIARY),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -381,30 +396,47 @@ class TrainingModulePageState extends State<TrainingModulePage> {
   }
 
   handleRemoveWorkout(Workout work) async {
-    workouts.remove(work);
-    routine!.workoutsIds = [];
-    for (var workt in workouts) {
-      routine!.workoutsIds.add(workt.key);
-    }
-    await routineService.updateRoutine(routine!);
+    final updated = await runWithLoader(
+      context,
+      () => routineService.removeWorkoutFromDay(DateTime.now(), work.id),
+    );
+    if (updated == null || !mounted) return;
+    routine = updated;
+    workouts.removeWhere((w) => w.id == work.id);
     setState(() {});
   }
+
   var trainerService = locator<TrainerAgentService>();
-  handleNavigateToAdvices()
-  {
-    Navigator.of(context).push(MaterialPageRoute(builder: (context)=>AdvicesPage()));
+  handleNavigateToAdvices() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (context) => AdvicesPage()));
   }
+
   handleAddWorkout() async {
+    final selected = List<Workout>.of(workouts);
     await showWorkoutPickerSheet(
       context,
-      selectedWorkouts: workouts,
+      selectedWorkouts: selected,
       includeRoutines: true,
     );
-    routine?.workoutsIds = [];
-    for (var work in workouts) {
-      routine?.workoutsIds.add(work.key);
-    }
-    routineService.updateRoutine(routine!);
+    if (!mounted) return;
+    final present = workouts.map((w) => w.id).toSet();
+    final added = <int>[
+      for (final w in selected)
+        if (present.add(w.id)) w.id,
+    ];
+    if (added.isEmpty) return;
+    final updated = await runWithLoader(context, () async {
+      final session = await routineService.addWorkoutsToDay(
+        DateTime.now(),
+        added,
+      );
+      return (session, await routineService.getRoutinesWorkouts(session));
+    });
+    if (updated == null || !mounted) return;
+    routine = updated.$1;
+    workouts = updated.$2;
     setState(() {});
   }
 }

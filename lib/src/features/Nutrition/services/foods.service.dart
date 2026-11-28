@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
+import 'package:performance_tracker/core/repositories/day.repository.dart';
 import 'package:performance_tracker/src/features/Nutrition/repositories/food.repository.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/core/services/ai.service.dart';
-import 'package:performance_tracker/core/services/day.service.dart';
 // import 'package:performance_tracker/src/features/Nutrition/services/nutritionInfoProvide.service.dart';
 
 enum AiFoodGenStatus { idle, generating, ready, error }
@@ -26,8 +26,8 @@ class AiFoodGenState {
 class FoodService {
   final _ai = locator<AiService>();
   final _foodRepo = locator<FoodRepository>();
+  final _dayRepo = locator<DayRepository>();
   // final nutriApi = locator<NutritionServiceProvider>();
-  final dayService = locator<DayService>();
 
   // In-memory state for the (single) ongoing AI food generation. Lives in this
   // singleton so the description modal can be closed and reopened without
@@ -42,52 +42,31 @@ class FoodService {
   // Cancel handle for the in-flight generation (one at a time).
   CancelToken? _genCancelToken;
 
-  Future<List<Food>> searchFood(String key) async {
-    var foods = _foodRepo.searchFoodByName(key);
-    // var foodsFromApi = await nutriApi.getFoodByNameAPI(key);
-    return foods;
+  /// Catalog foods whose name matches [key] (all foods when blank).
+  Future<List<Food>> searchFood(String key) {
+    return _foodRepo.getFoods(search: key);
   }
 
-  List<Food> getAllFoods() {
-    return _foodRepo.getAllFoods();
+  Future<List<Food>> getAllFoods() {
+    return _foodRepo.getFoods();
   }
 
-  Future<List<Food>> suggestFoods(Meal meal, Day day) async {
-    var currentDay = day;
-    const contextLimitInDays = 5;
-    Set<String> selectedFoodNames = {};
-    List<Food> selectedFoods = [];
-
-    for (var i = 1; i <= contextLimitInDays; i++) {
-      var date = currentDay.dayTime.subtract(Duration(days: i));
-      var dayObject = await dayService.getDayDataByDate(date);
-
-      for (var currDayMeal in dayObject!.meals) {
-        if (currDayMeal.mealCode == meal.mealCode) {
-          for (var food in currDayMeal.foods) {
-            if (!selectedFoodNames.contains(food.name)) {
-              selectedFoodNames.add(food.name);
-              selectedFoods.add(food);
-            }
-          }
-        }
-      }
-    }
-    if (selectedFoods.isEmpty) {
-      selectedFoods = getAllFoods();
-    }
-    return selectedFoods;
+  /// Foods eaten in [meal] over the 5 days before [day], or the catalog when
+  /// there are none.
+  Future<List<Food>> suggestFoods(Meal meal, Day day) {
+    return _dayRepo.suggestFoods(day.dayTime, meal.mealCode);
   }
 
-  addFood(Food food) {
-    _foodRepo.addFood(food);
+  /// Adds [food] to the user's catalog; returns it as stored (with ids).
+  Future<Food> addFood(Food food) {
+    return _foodRepo.addFood(food);
   }
-  removeFood(Food food) async
-  {
-    await _foodRepo.removeFood(food);
-  }
-  bool foodExist(String name) {
-    return _foodRepo.foodExist(name);
+
+  /// Removes a custom food from the catalog. Logged meals keep it.
+  Future<void> removeFood(Food food) async {
+    final id = food.id;
+    if (id == null) return;
+    await _foodRepo.removeFood(id);
   }
 
   // Starts an AI food generation and tracks its state in [aiFoodGenNotifier].
@@ -106,7 +85,15 @@ class FoodService {
     if (cancelToken.isCancelled) return;
     _genCancelToken = null;
     if (food != null) {
-      addFood(food);
+      // Save it to the catalog so it can be logged and found again.
+      try {
+        food = await addFood(food);
+      } catch (_) {
+        food = null;
+      }
+      if (cancelToken.isCancelled) return;
+    }
+    if (food != null) {
       aiFoodGenNotifier.value = AiFoodGenState(
         status: AiFoodGenStatus.ready,
         foodName: name,
@@ -368,13 +355,15 @@ class FoodService {
         fluoride: _getUnit(microJson, 'Fluoride'),
         chloride: _getUnit(microJson, 'Chloride'),
       );
-      final servings = (json['servings'] as List<dynamic>)
+      final servings = ((json['servings'] as List<dynamic>?) ?? [])
           .map(
-            (e) => MeasuredUnit(
-              value: (e['value'] as num).toDouble(),
-              unit: e['unit'],
+            (e) => FoodServing(
+              id: 0,
+              name: (e['unit'] as String? ?? 'serving').trim(),
+              inGrams: (e['value'] as num).toDouble(),
             ),
           )
+          .where((s) => s.name.isNotEmpty && s.inGrams > 0)
           .toList();
       var food = Food(
         name: json['name'],
@@ -413,10 +402,5 @@ class FoodService {
     if (mcg == null) return null;
 
     return MeasuredUnit(value: mcg / toMcg[targetUnit]!, unit: targetUnit);
-  }
-
-  clearAllFood()async
-  {
-    _foodRepo.clearAllFoodData();
   }
 }

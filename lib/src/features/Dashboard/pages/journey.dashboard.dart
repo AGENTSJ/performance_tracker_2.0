@@ -18,6 +18,7 @@ import 'package:performance_tracker/src/features/Journal/widgets/journal.lock.da
 import 'package:performance_tracker/src/features/Dashboard/widgets/journey.graph.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/steps.chart.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/journey.component.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/core/extensions/double_extensions.dart';
 
@@ -55,29 +56,91 @@ class _ActivityPageState extends State<ActivityPage> {
     fontSize: 15.sp,
   );
   MacroNutrients? nutrientsForToday;
+  Object? loadError;
+
+  /// Bumped on every reload so the journey card refreshes its progress too.
+  int refreshToken = 0;
+  int _loadSeq = 0;
 
   @override
   void initState() {
     super.initState();
     setUpUi(DateTime.now());
+    // Other tabs log food, edit the profile or goals; reload when they do.
+    dayService.changes.addListener(_onDataChanged);
+    userService.userNotifier.addListener(_onUserChanged);
+    userGoalsService.activeGoalNotifier.addListener(_onGoalChanged);
   }
 
-  setUpUi(DateTime date) async {
-    userGoals = userGoalsService.getActiveGoal();
-    steps = await healthService.getStepsByDate(date);
-    user = await userService.getUserData();
-    moveKm = await healthService.getMoveKm(date);
-    day = await dayService.getDayDataByDate(date);
-    nutrientsForToday = dayService.getDaysCalories(day!);
-    currentJourney = journeyService.getActiveJourney();
-    day!.activity!.steps = steps;
-    maintenance = userGoalsService.fetchMaintenanceCalories(
-      user!,
-      steps: steps,
-      nutrientsForToday!,
-    );
-    await dayService.updateDayData(day!);
-    await Future.delayed(Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS));
+  @override
+  void dispose() {
+    dayService.changes.removeListener(_onDataChanged);
+    userService.userNotifier.removeListener(_onUserChanged);
+    userGoalsService.activeGoalNotifier.removeListener(_onGoalChanged);
+    daysScrollController.dispose();
+    super.dispose();
+  }
+
+  void _onDataChanged() => setUpUi(DateTime.now());
+
+  // The first load fills these caches itself, which fires the notifiers;
+  // only later changes need a reload.
+  void _onUserChanged() {
+    if (isLoading) return;
+    final changed = userService.userNotifier.value;
+    if (changed != null && !identical(changed, user)) setUpUi(DateTime.now());
+  }
+
+  void _onGoalChanged() {
+    if (isLoading) return;
+    final changed = userGoalsService.activeGoalNotifier.value;
+    if (changed != null && !identical(changed, userGoals)) {
+      setUpUi(DateTime.now());
+    }
+  }
+
+  /// Loads today's stats. The first load shows a spinner (or an error with
+  /// retry); later reloads keep the current numbers on screen and show a
+  /// toast if they fail.
+  Future<void> setUpUi(DateTime date) async {
+    final seq = ++_loadSeq;
+    try {
+      final results = await Future.wait([
+        userGoalsService.getActiveGoal(),
+        userService.getUserData(),
+        dayService.getDayDataByDate(date),
+        healthService.getStepsByDate(date),
+        journeyService.getActiveJourney(),
+      ]);
+      if (seq != _loadSeq) return; // a newer load is running
+      userGoals = results[0] as UserGoal;
+      user = results[1] as User;
+      day = results[2] as Day;
+      currentJourney = results[4] as Journey?;
+      // The device's count is fresher than the last synced one.
+      final deviceSteps = results[3] as int;
+      steps = deviceSteps > 0 ? deviceSteps : (day!.activity?.steps ?? 0);
+      day!.activity!.steps = steps;
+      moveKm = (steps * 0.762).round() / 1000;
+      nutrientsForToday = dayService.getDaysCalories(day!);
+      maintenance = userGoalsService.fetchMaintenanceCalories(
+        user!,
+        steps: steps,
+        nutrientsForToday!,
+      );
+      loadError = null;
+      refreshToken++;
+    } catch (e) {
+      if (seq != _loadSeq) return;
+      if (isLoading || day == null) {
+        loadError = e;
+      } else {
+        showErrorToast(e);
+      }
+    }
+    if (isLoading) {
+      await Future.delayed(Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS));
+    }
     isLoading = false;
     refreshState();
   }
@@ -113,6 +176,14 @@ class _ActivityPageState extends State<ActivityPage> {
       ),
       body: isLoading
           ? LoadingPage()
+          : loadError != null
+          ? ErrorRetryView(
+              error: loadError!,
+              onRetry: () {
+                setState(() => isLoading = true);
+                setUpUi(DateTime.now());
+              },
+            )
           : RefreshIndicator(
               onRefresh: () async {
                 await setUpUi(DateTime.now());
@@ -127,8 +198,11 @@ class _ActivityPageState extends State<ActivityPage> {
                       SizedBox(height: 10.h),
                       // journey
                       JourneyComponent(
-                        onChange: () {
-                          setUpUi(DateTime.now());
+                        refreshToken: refreshToken,
+                        onChange: (journey) {
+                          // Started, stopped or completed: the graph below
+                          // follows the journey shown in the card.
+                          setState(() => currentJourney = journey);
                         },
                       ),
                       SizedBox(height: 20.h),
@@ -193,6 +267,11 @@ class _ActivityPageState extends State<ActivityPage> {
                                     child: SizedBox(
                                       height: 150.h,
                                       child: CalorieChart(
+                                        key: ValueKey(
+                                          '${nutrientsForToday?.calories}-$maintenance',
+                                        ),
+                                        day: day!,
+                                        user: user!,
                                         centerSpace: 50,
                                         lineRadius: 20,
                                       ),
@@ -326,7 +405,7 @@ class _ActivityPageState extends State<ActivityPage> {
                                   scrollDirection: Axis.horizontal,
                                   child: JourneyGraph(
                                     key: ValueKey(
-                                      currentJourney?.caloriesChangeAchieved,
+                                      '${currentJourney!.id}-$refreshToken',
                                     ),
                                     journey: currentJourney!,
                                   ),

@@ -1,31 +1,140 @@
+import 'package:flutter/foundation.dart';
 import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/activity.model.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/core/models/user.model.dart';
+import 'package:performance_tracker/core/repositories/activity.repository.dart';
 import 'package:performance_tracker/core/repositories/day.repository.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
 
+/// The food log (backend) with each day's AI comments (device) and synced
+/// steps (backend) attached.
 class DayService {
   final _dayRepo = locator<DayRepository>();
+  final _commentsRepo = locator<DayCommentsRepository>();
+  final _activityRepo = locator<ActivityRepository>();
   final goalService = locator<UserGoalsService>();
   final _commonService = locator<CommonService>();
 
-  /// Returns the stored day for [date], or a new unsaved one.
-  Future<Day?> getDayDataByDate(DateTime date) async {
-    var day = _dayRepo.getDayByDateKey(_commonService.getDateKey(date));
-    if (day != null) {
-      return day;
-    }
-    Day? newDay = Day(dayTime: date);
-    // In-memory default only: saved with the day once a food is added.
-    newDay.activity = Activity(steps: 0);
-    return newDay;
+  /// Incremented after every logged-food change, so screens showing day
+  /// totals (dashboard, charts) can reload.
+  final ValueNotifier<int> changes = ValueNotifier(0);
+
+  /// The day for [date], with comments and steps. A date with nothing logged
+  /// is an unsaved empty day (id 0) with its five empty meals.
+  Future<Day> getDayDataByDate(DateTime date) async {
+    final results = await Future.wait([
+      _dayRepo.getDay(date),
+      _activityRepo.getSteps(date, date),
+    ]);
+    final day = results[0] as Day;
+    final steps = results[1] as Map<String, int>;
+    _attach(day, steps);
+    return day;
   }
 
-  /// Maintenance calories for [day], recalculated from [user], the day's food
-  /// and the steps stored on the day.
+  /// Days with food logged from [from] to [to] (inclusive, at most 366
+  /// days), oldest first, with comments and steps. Pass [includeEmpty] to
+  /// also get an empty day for every date with nothing logged.
+  Future<List<Day>> getDaysInRange(
+    DateTime from,
+    DateTime to, {
+    bool includeEmpty = false,
+  }) async {
+    final results = await Future.wait([
+      _dayRepo.getDays(from, to),
+      _activityRepo.getSteps(from, to),
+    ]);
+    var days = results[0] as List<Day>;
+    final steps = results[1] as Map<String, int>;
+    if (includeEmpty) {
+      final byKey = {for (final d in days) _commonService.getDateKey(d.dayTime): d};
+      days = [];
+      for (
+        var date = DateTime(from.year, from.month, from.day);
+        !date.isAfter(to);
+        date = DateTime(date.year, date.month, date.day + 1)
+      ) {
+        days.add(byKey[_commonService.getDateKey(date)] ?? Day(dayTime: date));
+      }
+    }
+    for (final day in days) {
+      _attach(day, steps);
+    }
+    return days;
+  }
+
+  void _attach(Day day, Map<String, int> steps) {
+    final key = _commonService.getDateKey(day.dayTime);
+    day.comments = _commentsRepo.get(key);
+    day.activity = Activity(steps: steps[key] ?? 0);
+  }
+
+  /// Logs [food] (its [Food.quantity] grams) in [meal] of [day], adds the
+  /// logged entry to the meal and returns it. [food] must be a catalog food
+  /// (saved, with a grams serving).
+  Future<Food> logFood(Day day, Meal meal, Food food) async {
+    final servingId = food.gramsServingId;
+    if (food.id == null || servingId == null) {
+      throw ApiException(
+        code: ApiException.badResponse,
+        message: 'Save "${food.name}" to your foods before logging it',
+      );
+    }
+    final logged = await _dayRepo.addLoggedFood(
+      day.dayTime,
+      meal.mealCode,
+      servingId,
+      food.quantity.value,
+    );
+    meal.foods.add(logged);
+    day.id = day.id == 0 ? -1 : day.id; // stored now; real id on next load
+    _recalculate(meal);
+    changes.value++;
+    return logged;
+  }
+
+  /// Saves a logged food's new quantity ([Food.quantity] grams).
+  Future<void> updateLoggedFood(Meal meal, Food food) async {
+    final id = food.loggedFoodId;
+    final servingId = food.gramsServingId;
+    if (id == null || servingId == null) return;
+    final updated = await _dayRepo.updateLoggedFood(
+      id,
+      servingId,
+      food.quantity.value,
+    );
+    final index = meal.foods.indexOf(food);
+    if (index >= 0) meal.foods[index] = updated;
+    _recalculate(meal);
+    changes.value++;
+  }
+
+  /// Removes a logged food from [meal].
+  Future<void> removeLoggedFood(Meal meal, Food food) async {
+    final id = food.loggedFoodId;
+    if (id != null) await _dayRepo.deleteLoggedFood(id);
+    meal.foods.remove(food);
+    _recalculate(meal);
+    changes.value++;
+  }
+
+  void _recalculate(Meal meal) {
+    meal.calories = meal.foods.fold<double>(0, (sum, f) => sum + f.macros.calories);
+  }
+
+  /// Saves [day]'s AI comments on the device.
+  Future<void> saveDayComments(Day day) async {
+    final comments = day.comments;
+    if (comments == null) return;
+    await _commentsRepo.put(_commonService.getDateKey(day.dayTime), comments);
+  }
+
+  /// Maintenance calories for [day], from [user], the day's food and the
+  /// steps on the day.
   double getMaintenanceCalories(Day day, User user) {
     return goalService.fetchMaintenanceCalories(
       user,
@@ -34,23 +143,8 @@ class DayService {
     );
   }
 
-  /// Saves [day] under its DATE_KEY. A day reaches storage only once one of
-  /// its meals has a food; after that every update is saved, even if all the
-  /// foods are removed again.
-  updateDayData(Day day) async {
-    final dateKey = _commonService.getDateKey(day.dayTime);
-    if (!_dayRepo.isDayStored(dateKey) && !hasFood(day)) {
-      return;
-    }
-    await _dayRepo.updateDayData(day);
-  }
-
   bool hasFood(Day day) {
     return day.meals.any((meal) => meal.foods.isNotEmpty);
-  }
-
-  Day? getDayByDateKey(String dateKey) {
-    return _dayRepo.getDayByDateKey(dateKey);
   }
 
   String getDateString(DateTime date) {
@@ -75,29 +169,6 @@ class DayService {
         fiber += food.macros.fiber;
       }
     }
-    MacroNutrients macrosForDay = MacroNutrients(
-      protein,
-      carbs,
-      fats,
-      fiber,
-      total,
-    );
-
-    return macrosForDay;
-  }
- 
-  List<Day> getAllDays()
-  {
-    return _dayRepo.getAllDays();
-  }
-
-  Future<Day?> addDay(Day day)
-  {
-    return _dayRepo.addDayData(day);
-  }
-
-  clearAllDays()async
-  {
-    await _dayRepo.clearAllDays();
+    return MacroNutrients(protein, carbs, fats, fiber, total);
   }
 }

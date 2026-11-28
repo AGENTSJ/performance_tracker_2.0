@@ -3,6 +3,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/pages/workoutDetails.page.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
@@ -193,12 +195,17 @@ class SelectWorkoutState extends State<SelectWorkout>
   final searchController = TextEditingController();
 
   /// Workouts already selected before the sheet opened; never listed.
-  late final Set<dynamic> _alreadySelectedKeys;
+  late final Set<int> _alreadySelectedKeys;
 
   /// Workouts added while the sheet is open; listed with a check mark.
-  final Set<dynamic> _addedKeys = {};
+  final Set<int> _addedKeys = {};
 
   List<Workout> workouts = [];
+  bool _loading = true;
+  Object? _error;
+
+  /// Ignores results of searches that were overtaken by a newer one.
+  int _loadToken = 0;
 
   @override
   bool get wantKeepAlive => true;
@@ -208,7 +215,7 @@ class SelectWorkoutState extends State<SelectWorkout>
   @override
   void initState() {
     super.initState();
-    _alreadySelectedKeys = widget.selectedWorkouts.map((w) => w.key).toSet();
+    _alreadySelectedKeys = widget.selectedWorkouts.map((w) => w.id).toSet();
     _loadWorkouts();
     searchController.addListener(_loadWorkouts);
   }
@@ -219,22 +226,29 @@ class SelectWorkoutState extends State<SelectWorkout>
     super.dispose();
   }
 
-  void _loadWorkouts() {
-    final source = _query.isEmpty
-        ? workoutService.getAllWorkouts()
-        : workoutService.searchWorkoutByName(_query);
-    workouts = source
-        .where((w) => !_alreadySelectedKeys.contains(w.key))
-        .toList();
+  Future<void> _loadWorkouts() async {
+    final token = ++_loadToken;
+    try {
+      final source = await workoutService.searchWorkoutByName(_query);
+      if (token != _loadToken) return;
+      workouts = source
+          .where((w) => !_alreadySelectedKeys.contains(w.id))
+          .toList();
+      _error = null;
+    } catch (e) {
+      if (token != _loadToken) return;
+      _error = e;
+    }
+    _loading = false;
     refreshState();
   }
 
-  bool _isAdded(Workout work) => _addedKeys.contains(work.key);
+  bool _isAdded(Workout work) => _addedKeys.contains(work.id);
 
   /// True when a workout with exactly the searched name already exists.
   bool get _queryMatchesExisting {
     final query = _query.toLowerCase();
-    return workoutService.getAllWorkouts().any(
+    return (workoutService.cachedWorkouts ?? const <Workout>[]).any(
       (w) => w.name.toLowerCase() == query,
     );
   }
@@ -246,11 +260,11 @@ class SelectWorkoutState extends State<SelectWorkout>
 
   handleSelectWorkout(Workout work) {
     if (_isAdded(work)) {
-      widget.selectedWorkouts.removeWhere((w) => w.key == work.key);
-      _addedKeys.remove(work.key);
+      widget.selectedWorkouts.removeWhere((w) => w.id == work.id);
+      _addedKeys.remove(work.id);
     } else {
       widget.selectedWorkouts.add(work);
-      _addedKeys.add(work.key);
+      _addedKeys.add(work.id);
     }
     refreshState();
   }
@@ -259,10 +273,10 @@ class SelectWorkoutState extends State<SelectWorkout>
     final name = _query.isNotEmpty && !_queryMatchesExisting
         ? _query
         : "New One";
-    final keysBefore = workoutService
-        .getAllWorkouts()
-        .map((w) => w.key)
+    final keysBefore = (await workoutService.getAllWorkouts())
+        .map((w) => w.id)
         .toSet();
+    if (!mounted) return;
     FocusScope.of(context).unfocus();
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -270,7 +284,6 @@ class SelectWorkoutState extends State<SelectWorkout>
           workout: Workout(
             name: name,
             sets: [],
-            enabled: true,
             desc: '',
             volumes: [],
           ),
@@ -280,12 +293,13 @@ class SelectWorkoutState extends State<SelectWorkout>
     );
     if (!mounted) return;
     // Whatever was created (and not deleted again) gets selected.
-    final created = workoutService.getAllWorkouts().where(
-      (w) => !keysBefore.contains(w.key),
+    final created = (await workoutService.getAllWorkouts()).where(
+      (w) => !keysBefore.contains(w.id),
     );
+    if (!mounted) return;
     for (final work in created) {
       widget.selectedWorkouts.add(work);
-      _addedKeys.add(work.key);
+      _addedKeys.add(work.id);
     }
     searchController.clear(); // also reloads the list
     _loadWorkouts();
@@ -307,7 +321,17 @@ class SelectWorkoutState extends State<SelectWorkout>
         ),
         SizedBox(height: 4.h),
         Expanded(
-          child: workouts.isEmpty
+          child: _loading
+              ? const Center(child: LoadingPage())
+              : _error != null
+              ? ErrorRetryView(
+                  error: _error!,
+                  onRetry: () {
+                    setState(() => _loading = true);
+                    _loadWorkouts();
+                  },
+                )
+              : workouts.isEmpty
               ? _emptyState()
               : ListView.separated(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 16.h),

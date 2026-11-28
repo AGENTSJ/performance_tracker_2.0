@@ -9,17 +9,24 @@ import 'package:performance_tracker/src/features/Dashboard/models/journey.model.
 import 'package:performance_tracker/core/models/user.model.dart';
 import 'package:performance_tracker/core/models/userGoal.model.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
-import 'package:performance_tracker/core/services/day.service.dart';
 import 'package:performance_tracker/src/features/Dashboard/services/journey.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/goals.widget.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/journeyIntroduction.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 
+/// The ongoing journey's progress (computed by the backend), or an
+/// introduction with a button to start one.
 class JourneyComponent extends StatefulWidget {
-  final Function()? onChange;
-  const JourneyComponent({super.key, required this.onChange});
+  /// Called with the ongoing journey after it is started, synced, stopped or
+  /// completed (null when none is ongoing any more).
+  final void Function(Journey? journey)? onChange;
+
+  /// Change it to make the card reload (e.g. after the dashboard refreshes).
+  final int refreshToken;
+  const JourneyComponent({super.key, required this.onChange, this.refreshToken = 0});
   @override
   _JourneyComponentState createState() => _JourneyComponentState();
 }
@@ -29,7 +36,6 @@ class _JourneyComponentState extends State<JourneyComponent> {
   var userService = locator<UserService>();
   var userGoalService = locator<UserGoalsService>();
   var commonService = locator<CommonService>();
-  var dayService = locator<DayService>();
   final rumColor = Color(0xFF8B0000);
   final Color goldColor = Color(0xFFFFD700);
   Journey? currentJourney;
@@ -40,9 +46,9 @@ class _JourneyComponentState extends State<JourneyComponent> {
   int stepsTotal = 0;
   double caloriesAchievePercent = 0;
   double stepAchievePercent = 0;
-  double calDiffAchievedToday = 0;
   JourneyBadge? currentBadge;
   bool isLoaded = false;
+  Object? loadError;
   double journeyCompleted = 0;
   JourneyMode mode = JourneyMode.cut;
   int adheredDays = 0;
@@ -54,73 +60,84 @@ class _JourneyComponentState extends State<JourneyComponent> {
     setupUi();
   }
 
-  setupUi() async {
-    this.currentJourney = journeyService.getActiveJourney();
-    user = await userService.getUserData();
-    if (currentJourney != null) {
-      // Every calculation uses the goal the journey was started with.
-      goal = journeyService.getJourneyGoal(currentJourney!);
-      mode = userGoalService.getJourneyMode(user!, goal!);
-      if (isMaintenance) {
-        // No weight to reach: the goal is to stay near maintenance for a set
-        // number of adherent days.
-        adheredDays = _countAdheredDays(currentJourney!);
-        estimatedDays =
-            (maintenanceTargetDays - adheredDays).clamp(0, maintenanceTargetDays);
-        stepsTotal =
-            maintenanceTargetDays * goal!.stepGoal;
-        caloriesAchievePercent = commonService
-            .getPercentage(
-              maintenanceTargetDays.toDouble(),
-              adheredDays.toDouble(),
-            )
-            .roundToDouble()
-            .clamp(0, 100);
+  @override
+  void didUpdateWidget(covariant JourneyComponent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.refreshToken != widget.refreshToken) setupUi();
+  }
+
+  /// Loads the ongoing journey. Later reloads keep the card on screen.
+  Future<void> setupUi() async {
+    try {
+      final results = await Future.wait([
+        journeyService.getActiveJourney(),
+        userService.getUserData(),
+      ]);
+      user = results[1] as User;
+      _show(results[0] as Journey?);
+      loadError = null;
+    } catch (e) {
+      if (!isLoaded) {
+        loadError = e;
       } else {
-        caloriesTotal =
-            (currentJourney!.userAtStart.weight - goal!.targetWeight).abs() *
-            7700;
-        estimatedDays =
-            ((caloriesTotal - currentJourney!.caloriesChangeAchieved) /
-                    goal!.caloricChangeGoal)
-                .round()
-                .abs();
-        stepsTotal =
-            estimatedDays * goal!.stepGoal;
-        caloriesAchievePercent = commonService
-            .getPercentage(caloriesTotal, currentJourney!.caloriesChangeAchieved)
-            .roundToDouble()
-            .clamp(0, 100);
+        showErrorToast(e);
       }
-      stepAchievePercent = commonService
-          .getPercentage(
-            stepsTotal.toDouble(),
-            currentJourney!.stepsWalked.toDouble(),
-          )
-          .roundToDouble()
-          .clamp(0, 100);
-      journeyCompleted = (caloriesAchievePercent + stepAchievePercent) / 2;
-      currentBadge = journeyService.getBadge(journeyCompleted);
     }
     isLoaded = true;
-
     refreshState();
   }
 
-  /// Counts how many logged days stayed within the maintenance tolerance.
-  int _countAdheredDays(Journey journey) {
-    var count = 0;
-    for (final log in journey.logs) {
-      final day = log.dateKey == null ? null : dayService.getDayByDateKey(log.dateKey!);
-      if (day == null) continue;
-      final cals = dayService.getDaysCalories(day).calories;
-      // Maintenance for that day, using the user as logged on that day.
-      final maintenance = dayService.getMaintenanceCalories(day, log.userAtDay);
-      if (userGoalService.isWithinMaintenance(cals, maintenance)) {
-        count++;
-      }
+  /// Computes the card's numbers from [journey]'s backend progress.
+  void _show(Journey? journey) {
+    currentJourney = journey;
+    if (journey == null) return;
+    final progress = journey.progress;
+    // Every calculation uses the goal the journey was started with.
+    goal = journeyService.getJourneyGoal(journey);
+    mode = progress.mode ?? userGoalService.getJourneyMode(user!, goal!);
+    final startWeight = journey.startWeight ?? user!.weight;
+    if (isMaintenance) {
+      // No weight to reach: the goal is to stay near maintenance for a set
+      // number of adherent days.
+      adheredDays = progress.adheredDays ?? 0;
+      estimatedDays =
+          (maintenanceTargetDays - adheredDays).clamp(0, maintenanceTargetDays);
+      stepsTotal = maintenanceTargetDays * goal!.stepGoal;
+      caloriesAchievePercent = commonService
+          .getPercentage(
+            maintenanceTargetDays.toDouble(),
+            adheredDays.toDouble(),
+          )
+          .roundToDouble()
+          .clamp(0, 100);
+    } else {
+      caloriesTotal =
+          (startWeight - goal!.targetWeight).abs() * CALORIES_IN_1KG_FAT;
+      estimatedDays = goal!.caloricChangeGoal <= 0
+          ? 0
+          : ((caloriesTotal - journey.caloriesChangeAchieved) /
+                    goal!.caloricChangeGoal)
+                .round()
+                .clamp(0, 1 << 30);
+      stepsTotal = estimatedDays * goal!.stepGoal;
+      caloriesAchievePercent = commonService
+          .getPercentage(caloriesTotal, journey.caloriesChangeAchieved)
+          .roundToDouble()
+          .clamp(0, 100);
     }
-    return count;
+    // With no days left the step target is met too.
+    stepAchievePercent = stepsTotal == 0
+        ? (caloriesAchievePercent >= 100 ? 100 : 0)
+        : commonService
+              .getPercentage(
+                stepsTotal.toDouble(),
+                journey.stepsWalked.toDouble(),
+              )
+              .roundToDouble()
+              .clamp(0, 100);
+    journeyCompleted = (caloriesAchievePercent + stepAchievePercent) / 2;
+    currentBadge =
+        journeyService.getBadge(journeyCompleted) ?? journeyService.conquerBadge;
   }
 
   handleStopJourney() async {
@@ -152,75 +169,48 @@ class _JourneyComponentState extends State<JourneyComponent> {
         );
       },
     );
-    if (reason == null || reason.isEmpty) return;
-    currentJourney!.status = JourneyStatus.failed;
-    currentJourney!.reasonToStop = reason;
-    await journeyService.updateJourney(currentJourney!);
-    currentJourney = null;
-    widget.onChange!();
-    await setupUi();
+    if (reason == null || reason.isEmpty || !mounted) return;
+    final ended = await runWithLoader(
+      context,
+      () => journeyService.stopJourney(currentJourney!, reason),
+      message: 'Stopping journey',
+    );
+    if (ended == null) return;
+    _show(null);
+    refreshState();
+    widget.onChange?.call(null);
   }
 
+  /// Syncs recent steps from the device and reloads the journey, whose
+  /// progress the backend recomputes from the logged days.
   handleLogJourney() async {
-    var nowDateString = commonService.getDateString(DateTime.now());
-    var lastLoggedDate = commonService.getDateString(
-      currentJourney!.lastUpdated!,
+    final journey = await runWithLoader(
+      context,
+      () => journeyService.refreshActiveJourney(),
+      message: 'Syncing progress',
     );
-    var day = await dayService.getDayDataByDate(DateTime.now());
-    var todayKey = commonService.getDateKey(day!.dayTime);
-    var macros = dayService.getDaysCalories(day);
-    var maintenance = userGoalService.fetchMaintenanceCalories(
-      user!,
-      steps: day.activity!.steps,
-      macros
-    );
-    var calToday = dayService.getDaysCalories(day).calories;
-    switch (mode) {
-      case JourneyMode.cut:
-        calDiffAchievedToday = maintenance - calToday;
-        break;
-      case JourneyMode.bulk:
-        calDiffAchievedToday = calToday - maintenance;
-        break;
-      case JourneyMode.maintenance:
-        // Progress is measured by adherent days, not accumulated calories.
-        calDiffAchievedToday = 0;
-        break;
-    }
-
-    currentJourney!.lastCaloriesValue ??= 0;
-    currentJourney!.lastStepValue ??= 0;
-    if (nowDateString != lastLoggedDate) {
-      // logging a new log
-      currentJourney!.lastCaloriesValue =
-          currentJourney!.caloriesChangeAchieved;
-      currentJourney!.lastStepValue = currentJourney!.stepsWalked;
-
-      currentJourney!.caloriesChangeAchieved += calDiffAchievedToday;
-      currentJourney!.stepsWalked += day.activity!.steps;
-      currentJourney!.logs.add(JourneyLog(dateKey: todayKey, userAtDay: user!));
-    } else {
-      // updating log
-      currentJourney!.caloriesChangeAchieved =
-          currentJourney!.lastCaloriesValue! + calDiffAchievedToday;
-      currentJourney!.stepsWalked =
-          currentJourney!.lastStepValue! + day.activity!.steps;
-      JourneyLog lastLog;
-      if (currentJourney!.logs.isEmpty) {
-        currentJourney!.logs.add(JourneyLog(dateKey: todayKey, userAtDay: user!));
-      }
-      lastLog = currentJourney!.logs.last;
-      // if today and last log day is not same
-      lastLog.dateKey = todayKey;
-      lastLog.userAtDay = user!;
-    }
-    await journeyService.updateJourney(currentJourney!);
-    widget.onChange!();
-    await setupUi();
+    if (journey == null || !mounted) return;
+    _show(journey);
+    refreshState();
+    widget.onChange?.call(journey);
   }
 
   handleCompleteJourney() async {
-    currentJourney!.status = JourneyStatus.completed;
+    final ended = await runWithLoader(
+      context,
+      () => journeyService.completeJourney(currentJourney!),
+      message: 'Completing journey',
+    );
+    if (ended == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Journey completed. Congratulations!'),
+        showCloseIcon: true,
+      ),
+    );
+    _show(null);
+    refreshState();
+    widget.onChange?.call(null);
   }
 
   bool didJourneyFinished() {
@@ -271,24 +261,18 @@ class _JourneyComponentState extends State<JourneyComponent> {
         ),
       ),
     );
-    if (didUpdate != null && didUpdate) {
-      user = await userService.getUserData();
-      var newJourney = Journey(
-        startDate: DateTime.now(),
-        userAtStart: user!,
-        caloriesChangeAchieved: 0,
-        stepsWalked: 0,
-        logs: [],
-        status: JourneyStatus.onProgress,
-        // The goal just confirmed in the dialog; locked until the journey ends.
-        goalId: userGoalService.getActiveGoal().id,
-      );
-      newJourney.lastUpdated = newJourney.startDate;
-      await journeyService.createJourney(newJourney);
-      widget.onChange!();
-      setupUi();
-      refreshState();
-    }
+    if (didUpdate != true || !mounted) return;
+    // Measured against the active goal (just confirmed in the dialog), which
+    // stays locked until the journey ends.
+    final journey = await runWithLoader(
+      context,
+      () => journeyService.startJourney(),
+      message: 'Starting journey',
+    );
+    if (journey == null || !mounted) return;
+    _show(journey);
+    refreshState();
+    widget.onChange?.call(journey);
   }
 
   List<PieChartSectionData> _getSections() {
@@ -320,6 +304,21 @@ class _JourneyComponentState extends State<JourneyComponent> {
     return SizedBox(
       child: !isLoaded
           ? LoadingPage()
+          : loadError != null
+          ? Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8.r),
+                color: SURFACE2,
+              ),
+              height: 220.h,
+              child: ErrorRetryView(
+                error: loadError!,
+                onRetry: () {
+                  setState(() => isLoaded = false);
+                  setupUi();
+                },
+              ),
+            )
           : currentJourney == null
           ? Container(
               decoration: BoxDecoration(
@@ -385,7 +384,7 @@ class _JourneyComponentState extends State<JourneyComponent> {
                                       decoration: BoxDecoration(
                                         color: Colors.transparent,
                                         image: DecorationImage(
-                                          image: currentBadge!.badgeImage.image,
+                                          image: (currentBadge ?? journeyService.conquerBadge).badgeImage.image,
                                           fit: BoxFit.contain,
                                         ),
                                         borderRadius: BorderRadius.circular(
@@ -627,7 +626,7 @@ class _JourneyComponentState extends State<JourneyComponent> {
                                     borderRadius: BorderRadius.circular(8.r),
                                   ),
                                 ),
-                                child: Text("Log Journey"),
+                                child: Text("Sync Progress"),
                               ),
                             ),
                           ],
@@ -659,33 +658,33 @@ class _JourneyComponentState extends State<JourneyComponent> {
                               ),
                             ],
                           ),
-                        // if (didJourneyFinished())
-                        //   Row(
-                        //     children: [
-                        //       Expanded(
-                        //         child: ElevatedButton(
-                        //           onPressed: () {
-                        //             handleCompleteJourney();
-                        //           },
-                        //           style: ElevatedButton.styleFrom(
-                        //             elevation: 0,
-                        //             backgroundColor: SURFACE2,
-                        //             shape: RoundedRectangleBorder(
-                        //               side: BorderSide(
-                        //                 color: Colors.green,
-                        //                 width: 0.5,
-                        //               ),
-                        //               borderRadius: BorderRadius.circular(8.r),
-                        //             ),
-                        //           ),
-                        //           child: Text(
-                        //             "Complete Journey",
-                        //             style: TextStyle(color: Colors.green),
-                        //           ),
-                        //         ),
-                        //       ),
-                        //     ],
-                        //   ),
+                        if (didJourneyFinished())
+                          Row(
+                            children: [
+                              Expanded(
+                                child: ElevatedButton(
+                                  onPressed: () {
+                                    handleCompleteJourney();
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    elevation: 0,
+                                    backgroundColor: SURFACE2,
+                                    shape: RoundedRectangleBorder(
+                                      side: BorderSide(
+                                        color: Colors.green,
+                                        width: 0.5,
+                                      ),
+                                      borderRadius: BorderRadius.circular(8.r),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    "Complete Journey",
+                                    style: TextStyle(color: Colors.green),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         // SizedBox(height: 20.h),
                         // Container(
                         //   decoration: BoxDecoration(

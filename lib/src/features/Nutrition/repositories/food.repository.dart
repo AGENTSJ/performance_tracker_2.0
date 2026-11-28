@@ -1,86 +1,36 @@
-import 'package:hive_flutter/hive_flutter.dart';
-import 'package:performance_tracker/db.dart';
+import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 
-class FoodRepository
-{
-  late final foodBox = Hive.box<Food>(Collections.foods.value);
+/// The food catalog: `/nutrition/foods`. App default foods are visible to
+/// everyone; custom foods only to their owner.
+class FoodRepository {
+  final _api = locator<ApiClient>();
 
-  List<Food> getAllFoods()
-  {
-    List<Food> allFoods = foodBox.values.toList();
-    return allFoods;
+  /// Active foods, or those whose name matches [search].
+  Future<List<Food>> getFoods({String? search}) async {
+    final query = search?.trim();
+    final data = await _api.get(
+      '/nutrition/foods',
+      query: {'search': (query == null || query.isEmpty) ? null : query},
+    );
+    return asJsonList(data).map(Food.fromApi).toList();
   }
 
-  addFood(Food food)
-  {
-    foodBox.add(food);
-  }
-  removeFood(Food food) async
-  {
-    // Food isn't a HiveObject, so delete by key rather than .delete().
-    final keysToDelete = foodBox.keys
-        .where((key) => foodBox.get(key)?.name == food.name)
-        .toList();
-    await foodBox.deleteAll(keysToDelete);
-  }
-  List<Food> searchFoodByName(String query) {
-    final q = query.trim().toLowerCase();
-
-    if (q.isEmpty) {
-      return foodBox.values.toList();
-    }
-
-    final startsWith = <Food>[];
-    final wordStartsWith = <Food>[];
-    final contains = <Food>[];
-
-    for (final food in foodBox.values) {
-      final name = food.name.toLowerCase();
-
-      // Exact prefix
-      if (name.startsWith(q)) {
-        startsWith.add(food);
-        continue;
-      }
-
-      // Any word starts with query
-      if (name.split(RegExp(r'\s+')).any((word) => word.startsWith(q))) {
-        wordStartsWith.add(food);
-        continue;
-      }
-
-      // Anywhere in the string
-      if (name.contains(q)) {
-        contains.add(food);
-      }
-    }
-
-    return [
-      ...startsWith,
-      ...wordStartsWith,
-      ...contains,
-    ];
-  }
-  
-  updateFood(Food food)
-  {
-    throw UnimplementedError();
+  Future<Food> getFood(int id) async {
+    final data = await _api.get('/nutrition/foods/$id');
+    return Food.fromApi(data as Map<String, dynamic>);
   }
 
-  bool foodExist(String name)
-  {
-    for (var food in foodBox.values) {
-      if(food.name==name)
-      {
-        return true;
-      }
-    }
-    return false;
+  /// Adds [food] to the user's catalog and returns it as stored (with ids and
+  /// its grams serving).
+  Future<Food> addFood(Food food) async {
+    final data = await _api.post('/nutrition/foods', food.toCreateRequest());
+    return Food.fromApi(data as Map<String, dynamic>);
   }
 
-  void clearAllFoodData()async
-  {
-    await foodBox.clear();
+  /// Removes a custom food (soft delete: logged days keep it).
+  Future<void> removeFood(int id) async {
+    await _api.delete('/nutrition/foods/$id');
   }
 }

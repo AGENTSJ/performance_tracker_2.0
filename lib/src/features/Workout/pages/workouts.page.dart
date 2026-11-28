@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/workout.component.dart';
@@ -16,9 +18,11 @@ class WorkoutsPage extends StatefulWidget {
 class _WorkoutsPageState extends State<WorkoutsPage> {
   var routineService = locator<WorkoutService>();
   List<Workout> workouts = [];
+  bool isLoaded = false;
+  Object? loadError;
   @override
   void initState() {
-    workouts = routineService.getAllWorkouts();
+    getAndSetWorkouts();
     super.initState();
   }
 
@@ -30,7 +34,17 @@ class _WorkoutsPageState extends State<WorkoutsPage> {
         backgroundColor: BACKGROUND,
         scrolledUnderElevation: 0,
       ),
-      body: workouts.isEmpty
+      body: !isLoaded
+          ? const LoadingPage()
+          : loadError != null
+          ? ErrorRetryView(
+              error: loadError!,
+              onRetry: () {
+                setState(() => isLoaded = false);
+                getAndSetWorkouts(refresh: true);
+              },
+            )
+          : workouts.isEmpty
           ? Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
@@ -68,7 +82,10 @@ class _WorkoutsPageState extends State<WorkoutsPage> {
               ),
             ],
           )
-          : SingleChildScrollView(
+          : RefreshIndicator(
+            color: PRIMARY,
+            onRefresh: () => getAndSetWorkouts(refresh: true),
+            child: SingleChildScrollView(
             physics: AlwaysScrollableScrollPhysics(),
               child: Padding(
                 padding: EdgeInsets.all(14.0.w),
@@ -97,6 +114,7 @@ class _WorkoutsPageState extends State<WorkoutsPage> {
                 ),
               ),
             ),
+            ),
       floatingActionButton: FloatingActionButton(
         backgroundColor: PRIMARY,
         foregroundColor: SURFACE,
@@ -114,7 +132,7 @@ class _WorkoutsPageState extends State<WorkoutsPage> {
       context,
       MaterialPageRoute(
         builder: (context) => WorkoutDetailsPage(
-          workout: Workout(name: "New One", sets: [], enabled: true,desc: '',volumes: []),
+          workout: Workout(name: "New One", sets: [], desc: '', volumes: []),
           isCreateMode: true,
         ),
       ),
@@ -127,8 +145,20 @@ class _WorkoutsPageState extends State<WorkoutsPage> {
     setState(() {});
   }
 
-  getAndSetWorkouts() {
-    workouts = routineService.getAllWorkouts();
+  /// Shows the cached workouts (or reloads them with [refresh]). Custom
+  /// workouts are listed first.
+  Future<void> getAndSetWorkouts({bool refresh = false}) async {
+    try {
+      final all = await routineService.getAllWorkouts(refresh: refresh);
+      workouts = [
+        ...all.where((w) => !w.isDefault),
+        ...all.where((w) => w.isDefault),
+      ];
+      loadError = null;
+    } catch (e) {
+      loadError = e;
+    }
+    isLoaded = true;
     refreshState();
   }
 }

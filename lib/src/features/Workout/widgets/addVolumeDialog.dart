@@ -1,5 +1,6 @@
 import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
+import 'package:fluttertoast/fluttertoast.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/constants.dart';
@@ -153,7 +154,9 @@ class _AddVolumeDialogState extends State<AddVolumeDialog> {
               ),
               child: TextField(
                 controller: volController,
-                keyboardType: TextInputType.number,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 style: TextStyle(color: TEXT_PRIMARY, fontSize: 15.sp),
                 decoration: InputDecoration(
                   hintText: 'e.g. 1',
@@ -193,9 +196,17 @@ class _AddVolumeDialogState extends State<AddVolumeDialog> {
                 Expanded(
                   child: ElevatedButton(
                     onPressed: () {
+                      final volume = double.tryParse(volController.text.trim());
+                      // Same limits as the backend.
+                      if (volume == null || volume <= 0 || volume > 100) {
+                        Fluttertoast.showToast(
+                          msg: 'Volume must be more than 0 and at most 100',
+                        );
+                        return;
+                      }
                       final vol = WorkoutVolume(
-                        muscleName: selectedMuscle ?? '',
-                        volume: double.tryParse(volController.text) ?? 0,
+                        muscleName: selectedMuscle ?? TRAINABLE_MUSCLES[0],
+                        volume: volume,
                       );
                       Navigator.of(context).pop(vol);
                     },

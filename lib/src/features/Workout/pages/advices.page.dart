@@ -6,6 +6,7 @@ import 'package:performance_tracker/src/features/Workout/models/advice.model.dar
 import 'package:performance_tracker/src/features/Workout/services/advice.service.dart';
 import 'package:performance_tracker/src/features/Coach/services/trainer.agent.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/pages/advice.details.page.dart';
 
@@ -27,58 +28,33 @@ class _AdvicesPageState extends State<AdvicesPage> {
   String resp = "";
   @override
   void initState() {
-    setUpUi();
+    setUpUi(refresh: true);
     super.initState();
   }
 
-  setUpUi() async {
-    var advices = adviceService.fetchAllAdvices();
-    for (var adv in advices) {
-      if (adv.type == AdviceStatus.onGoing) {
-        onGoingAdvice = adv;
+  Object? loadError;
+
+  /// Loads the advices, grouped into on going, worked and not worked.
+  Future<void> setUpUi({bool refresh = false}) async {
+    try {
+      final advices = await adviceService.fetchAllAdvices(refresh: refresh);
+      for (var adv in advices) {
+        if (adv.type == AdviceStatus.onGoing) {
+          onGoingAdvice = adv;
+        }
+        if (adv.type == AdviceStatus.notWorked) {
+          notWorked = adv;
+        }
+        if (adv.type == AdviceStatus.worked) {
+          worked = adv;
+        }
       }
-      if (adv.type == AdviceStatus.notWorked) {
-        notWorked = adv;
-      }
-      if (adv.type == AdviceStatus.worked) {
-        worked = adv;
-      }
-    }
-    if (onGoingAdvice == null) {
-      int key = await adviceService.createAdvice(
-        AdviceSet(
-          lastUpdated: DateTime.now(),
-          title: "On Going Advices",
-          advices: [],
-          type: AdviceStatus.onGoing,
-        ),
-      );
-      onGoingAdvice = adviceService.fetchAdviceByKey(key);
-    }
-    if (worked == null) {
-      int key = await adviceService.createAdvice(
-        AdviceSet(
-          lastUpdated: DateTime.now(),
-          title: "Worked",
-          advices: [],
-          type: AdviceStatus.worked,
-        ),
-      );
-      worked = adviceService.fetchAdviceByKey(key);
-    }
-    if (notWorked == null) {
-      int key = await adviceService.createAdvice(
-        AdviceSet(
-          lastUpdated: DateTime.now(),
-          title: "Not Worked",
-          advices: [],
-          type: AdviceStatus.notWorked,
-        ),
-      );
-      notWorked = adviceService.fetchAdviceByKey(key);
+      loadError = null;
+    } catch (e) {
+      loadError = e;
     }
     isLoaded = true;
-    setState(() {});
+    if (mounted) setState(() {});
   }
 
   @override
@@ -87,7 +63,19 @@ class _AdvicesPageState extends State<AdvicesPage> {
       appBar: AppBar(backgroundColor: BACKGROUND,foregroundColor: TEXT_PRIMARY,),
       body: !isLoaded
           ? LoadingPage()
-          : SingleChildScrollView(
+          : loadError != null || onGoingAdvice == null
+          ? ErrorRetryView(
+              error: loadError ?? Exception(),
+              onRetry: () {
+                setState(() => isLoaded = false);
+                setUpUi(refresh: true);
+              },
+            )
+          : RefreshIndicator(
+              color: PRIMARY,
+              onRefresh: () => setUpUi(refresh: true),
+              child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               child: Padding(
                 padding: EdgeInsets.symmetric(
                   vertical: 14.0.h,
@@ -118,6 +106,7 @@ class _AdvicesPageState extends State<AdvicesPage> {
                   ],
                 ),
               ),
+            ),
             ),
     );
   }
@@ -169,8 +158,12 @@ class _AdviceSetWidgetState extends State<AdviceSetWidget> {
   }
 
   handleRemoveAdvice(Advice adv) async {
-    this.widget.adviceSet.advices.remove(adv);
-    await adviceService.updateAdvice(widget.adviceSet.key, widget.adviceSet);
+    final removed = await runWithLoader(context, () async {
+      await adviceService.removeAdvice(adv);
+      return true;
+    });
+    if (removed == null || !mounted) return;
+    widget.adviceSet.advices.remove(adv);
     setState(() {});
   }
 

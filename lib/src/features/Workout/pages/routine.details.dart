@@ -3,6 +3,9 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/routine.service.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/selectWorkout.dart';
@@ -29,7 +32,6 @@ class RoutineDetailsState extends State<RoutineDetails> {
   Routine? routine;
   List<Workout> workouts = [];
   List<WorkoutVolume> volumes = [];
-  var index = 0;
   @override
   void initState() {
     routineDescriptionController.text = widget.routine.desc;
@@ -44,17 +46,47 @@ class RoutineDetailsState extends State<RoutineDetails> {
     super.initState();
   }
 
-  setRoutineUi(bool isCreateMode) async {
+  Object? loadError;
+
+  /// The routine shown (the created one in create mode).
+  Routine get r => routine ?? widget.routine;
+
+  /// Sessions (a date's workouts) only support adding and removing workouts;
+  /// custom routines can also be renamed, described, reordered and deleted.
+  bool get isCustom => r.isCustom;
+
+  /// The date of a session routine.
+  DateTime get _sessionDate => DateTime.parse(r.dateKey!);
+
+  Future<void> setRoutineUi(bool isCreateMode) async {
     routineNameController.text = widget.routine.name;
-    if (isCreateMode) {
-      var routineKey = await routineService.addRoutine(widget.routine);
-      routine = await routineService.getRoutineById(routineKey);
-    } else {
-      routine = widget.routine;
+    try {
+      if (isCreateMode) {
+        routine ??= await routineService.addRoutine(widget.routine);
+      } else {
+        routine = widget.routine;
+      }
+      workouts = await routineService.getRoutinesWorkouts(routine!);
+      loadError = null;
+    } catch (e) {
+      loadError = e;
     }
-    workouts = await routineService.getRoutinesWorkouts(routine!);
     setVolumes();
     refreshState();
+  }
+
+  /// Saves a custom routine's ordered [ids]; reloads its workouts.
+  Future<void> _saveCustomWorkouts(List<int> ids) async {
+    final current = routine!;
+    final before = List<int>.of(current.workoutsIds);
+    current.workoutsIds = ids;
+    try {
+      await routineService.updateRoutine(current);
+    } catch (_) {
+      current.workoutsIds = before;
+      rethrow;
+    }
+    workouts = await routineService.getRoutinesWorkouts(current);
   }
 
   setVolumes() {
@@ -93,7 +125,17 @@ class RoutineDetailsState extends State<RoutineDetails> {
         title: const Text('Routine Details'),
         scrolledUnderElevation: 0,
       ),
-      body: Padding(
+      body: routine == null
+          ? (loadError == null
+                ? const LoadingPage()
+                : ErrorRetryView(
+                    error: loadError!,
+                    onRetry: () {
+                      setState(() => loadError = null);
+                      setRoutineUi(widget.isCreateMode);
+                    },
+                  ))
+          : Padding(
         padding: EdgeInsets.all(14.0.w),
         child: SingleChildScrollView(
           child: Column(
@@ -134,6 +176,7 @@ class RoutineDetailsState extends State<RoutineDetails> {
                                       ),
                                     ),
                                   ),
+                                  if (isCustom)
                                   Expanded(
                                     child: TextButton(
                                       onPressed: () {
@@ -232,13 +275,14 @@ class RoutineDetailsState extends State<RoutineDetails> {
                         color: SURFACE2,
                         borderRadius: BorderRadius.circular(8.r),
                         child: ReorderableListView(
+                          // Sessions keep the order workouts were added in.
+                          buildDefaultDragHandles: isCustom,
                           shrinkWrap: true,
                           physics: NeverScrollableScrollPhysics(),
                           children: [
                             ...workouts.map((work) {
-                              index++;
                               return Material(
-                                key: ValueKey("${work.name}$index"),
+                                key: ValueKey(work.id),
                                 color: SURFACE2,
                                 child: InkWell(
                                   onTap: () {
@@ -259,8 +303,10 @@ class RoutineDetailsState extends State<RoutineDetails> {
                                       child: Row(
                                         children: [
                                           Icon(
-                                            Icons.drag_handle,
-                                            size: 17.sp,
+                                            isCustom
+                                                ? Icons.drag_handle
+                                                : FontAwesomeIcons.dumbbell,
+                                            size: isCustom ? 17.sp : 13.sp,
                                             color: TEXT_SECONDARY,
                                           ),
                                           SizedBox(width: 10.w),
@@ -304,17 +350,8 @@ class RoutineDetailsState extends State<RoutineDetails> {
                             }),
                           ],
                           onReorder: (oldIndex, newIndex) {
-                            if (newIndex > oldIndex) {
-                              newIndex -= 1;
-                            }
-                            var work = workouts.removeAt(oldIndex);
-                            var id = widget.routine.workoutsIds.removeAt(
-                              oldIndex,
-                            );
-                            workouts.insert(newIndex, work);
-                            widget.routine.workoutsIds.insert(newIndex, id);
-                            refreshState();
-                            routineService.updateRoutine(routine!);
+                            if (!isCustom) return;
+                            handleReorder(oldIndex, newIndex);
                           },
                         ),
                       ),
@@ -393,6 +430,7 @@ class RoutineDetailsState extends State<RoutineDetails> {
                   ],
                 ),
               ),
+              if (isCustom) ...[
               SizedBox(height: 20.h),
               // Notes
               Container(
@@ -485,11 +523,12 @@ class RoutineDetailsState extends State<RoutineDetails> {
                   ),
                 ],
               ),
+              ],
             ],
           ),
         ),
       ),
-      bottomNavigationBar: isEditModeOn
+      bottomNavigationBar: isEditModeOn && routine != null
           ? Padding(
               padding: EdgeInsets.all(10.w),
               child: ElevatedButton(
@@ -521,18 +560,54 @@ class RoutineDetailsState extends State<RoutineDetails> {
             WorkoutDetailsPage(workout: workout, isCreateMode: false),
       ),
     );
-    if (removed != null) {
-      this.workouts.remove(workout);
-      this.routine!.workoutsIds.remove(workout.key);
-      await handleUpdateRoutine();
+    // A workout removed from the catalog disappears from custom routines on
+    // the backend; sessions keep it.
+    if (removed != null && isCustom) {
+      workouts.removeWhere((w) => w.id == workout.id);
+      routine?.workoutsIds.remove(workout.id);
+    }
+    setVolumes();
+    refreshState();
+  }
+
+  Future<void> handleReorder(int oldIndex, int newIndex) async {
+    if (newIndex > oldIndex) {
+      newIndex -= 1;
+    }
+    final before = List<Workout>.of(workouts);
+    var work = workouts.removeAt(oldIndex);
+    workouts.insert(newIndex, work);
+    refreshState();
+    try {
+      await _saveCustomWorkouts(workouts.map((w) => w.id).toList());
+    } catch (e) {
+      workouts = before;
+      showErrorToast(e);
     }
     refreshState();
   }
 
   handleUpdateRoutine() async {
-    routine?.name = routineNameController.text;
-    routine?.desc = routineDescriptionController.text;
-    await routineService.updateRoutine(routine!);
+    final current = routine;
+    if (current == null || !isCustom) return;
+    final name = routineNameController.text.trim();
+    if (name.isEmpty) {
+      showErrorToast(ApiException(code: 'LOCAL', message: 'Name the routine'));
+      return;
+    }
+    final oldName = current.name;
+    final oldDesc = current.desc;
+    current.name = name;
+    current.desc = routineDescriptionController.text;
+    final saved = await runWithLoader(
+      context,
+      () => routineService.updateRoutine(current),
+    );
+    if (saved == null) {
+      current.name = oldName;
+      current.desc = oldDesc;
+      return;
+    }
     isEditModeOn = false;
     isNameEdit = false;
     refreshState();
@@ -540,10 +615,12 @@ class RoutineDetailsState extends State<RoutineDetails> {
 
   handleRemove() async {
     bool remove = await showConfirmation(context) ?? false;
-    if (remove) {
-      routineService.removeRoutine(routine!);
-      Navigator.of(context).pop(true);
-    }
+    if (!remove || !mounted) return;
+    final removed = await runWithLoader(context, () async {
+      await routineService.removeRoutine(routine!);
+      return true;
+    });
+    if (removed == true && mounted) Navigator.of(context).pop(true);
   }
 
   Future<bool?> showConfirmation(BuildContext context) async {
@@ -589,20 +666,43 @@ class RoutineDetailsState extends State<RoutineDetails> {
   }
 
   handleAddRoutine() async {
-    await showWorkoutPickerSheet(context, selectedWorkouts: workouts);
-    routine?.workoutsIds = [];
-    for (var work in workouts) {
-      routine?.workoutsIds.add(work.key);
-    }
-    await routineService.updateRoutine(routine!);
+    final selected = List<Workout>.of(workouts);
+    await showWorkoutPickerSheet(context, selectedWorkouts: selected);
+    if (!mounted) return;
+    final present = workouts.map((w) => w.id).toSet();
+    final added = <int>[
+      for (final w in selected)
+        if (present.add(w.id)) w.id,
+    ];
+    if (added.isEmpty) return;
+    await runWithLoader(context, () async {
+      if (isCustom) {
+        await _saveCustomWorkouts([...workouts.map((w) => w.id), ...added]);
+      } else {
+        routine = await routineService.addWorkoutsToDay(_sessionDate, added);
+        workouts = await routineService.getRoutinesWorkouts(routine!);
+      }
+      return true;
+    });
     setVolumes();
     refreshState();
   }
 
   handleRemoveWorkout(Workout work) async {
-    workouts.remove(work);
-    widget.routine.workoutsIds.remove(work.key);
-    await routineService.updateRoutine(widget.routine);
+    await runWithLoader(context, () async {
+      if (isCustom) {
+        await _saveCustomWorkouts(
+          workouts.where((w) => w.id != work.id).map((w) => w.id).toList(),
+        );
+      } else {
+        routine = await routineService.removeWorkoutFromDay(
+          _sessionDate,
+          work.id,
+        );
+        workouts = await routineService.getRoutinesWorkouts(routine!);
+      }
+      return true;
+    });
     setVolumes();
     refreshState();
   }

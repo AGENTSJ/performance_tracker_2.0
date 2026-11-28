@@ -3,7 +3,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/db.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/core/auth/auth.service.dart';
+import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/config.service.dart';
+import 'package:performance_tracker/core/services/user.service.data.dart';
+import 'package:performance_tracker/src/features/Dashboard/services/health.service.dart';
+import 'package:performance_tracker/src/features/Onboarding/pages/onboarding.page.dart';
 import 'package:performance_tracker/src/features/Coach/pages/coach.page.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/nutrition.home.page.dart';
 import 'package:performance_tracker/src/features/Workout/pages/training.page.dart';
@@ -15,6 +21,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   setUpDependencyInjection();
   await setupHiveDb();
+  await locator<ApiClient>().init();
+  await locator<AuthService>().init();
+  locator<AccountService>().connectApiToAuth();
   var config = locator<ConfigService>();
   await config.setUpTheme();
   runApp(MyApp());
@@ -42,10 +51,25 @@ class MyApp extends StatelessWidget {
                 bodyMedium: TextStyle(color: TEXT_PRIMARY),
               ),
             ),
-            home: MainAppEntry(),
+            home: const AuthGate(),
           );
         }
       ),
+    );
+  }
+}
+
+/// Shows onboarding until someone is signed in, then the app. Signing out
+/// (or the server rejecting the user) goes back to onboarding.
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: locator<AuthService>().signedIn,
+      builder: (context, signedIn, _) =>
+          signedIn ? const MainAppEntry() : const OnboardingPage(),
     );
   }
 }
@@ -68,6 +92,10 @@ class _MainAppEntryState extends State<MainAppEntry> {
   @override
   void initState() {
     super.initState();
+    // Warm the user cache and push recent steps from the device; screens
+    // load their own data, so neither blocks the UI.
+    locator<UserService>().getUserData().ignore();
+    locator<HealthService>().syncRecentSteps().ignore();
   }
 
   _handleIndexChange(int index) {
