@@ -34,7 +34,6 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
   final avatarService = locator<AvatarService>();
   final dataservice = locator<DataService>();
   final accountService = locator<AccountService>();
-  final apiClient = locator<ApiClient>();
   final nameController = TextEditingController();
   final heightController = TextEditingController();
   final weightController = TextEditingController();
@@ -451,7 +450,7 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
     ],
   );
 
-  /// Who is signed in, which server, and sign out.
+  /// Who is signed in, and sign out.
   Widget _accountCard() {
     return Container(
       decoration: BoxDecoration(
@@ -466,15 +465,6 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
             _cardTitle("Account"),
             SizedBox(height: 12.h),
             _infoRow("Google account", user?.email ?? '-'),
-            _infoRow(
-              "Server",
-              apiClient.baseUrl,
-              trailing: IconButton(
-                tooltip: 'Change server',
-                icon: Icon(Icons.edit_rounded, size: 18.sp, color: TEXT_SECONDARY),
-                onPressed: _handleChangeServer,
-              ),
-            ),
             SizedBox(height: 6.h),
             Text(
               "Sign in with the same Google account on another device. "
@@ -628,60 +618,6 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
         ),
       ),
     );
-  }
-
-  Future<void> _handleChangeServer() async {
-    final controller = TextEditingController(text: apiClient.baseUrl);
-    final url = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: SURFACE2,
-        title: const Text('Server URL'),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.url,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'http://10.0.2.2:8080'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    if (url == null || url.isEmpty || url == apiClient.baseUrl || !mounted) {
-      return;
-    }
-    final uri = Uri.tryParse(url);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
-      showErrorToast(
-        ApiException(code: 'LOCAL', message: 'Enter a URL like http://192.168.1.10:8080'),
-      );
-      return;
-    }
-    final previous = apiClient.baseUrl;
-    final reachable = await runWithLoader(context, () async {
-      await apiClient.setBaseUrl(url);
-      return apiClient.ping();
-    }, message: 'Checking server');
-    if (reachable != true) {
-      await apiClient.setBaseUrl(previous);
-      showErrorToast(
-        ApiException(code: 'LOCAL', message: "Can't reach $url. Kept $previous"),
-      );
-    } else {
-      showSuccessToast('Server changed');
-      // The same user must exist on the new server.
-      await setUpProfilePageUi(refresh: true);
-    }
-    if (mounted) setState(() {});
   }
 
   Future<void> _handleSignOut() async {

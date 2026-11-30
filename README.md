@@ -47,9 +47,11 @@ This project pins Flutter 3.32.8 with fvm (`.fvmrc`): use `fvm flutter ...`.
 
 ### Backend and sign-in
 
-Nutrition, training and profile data live in the Go backend (`pt_backend`).
-Set its address on the login screen or the Profile page, or at build time
-with `--dart-define=API_BASE_URL=http://192.168.1.10:8080`.
+Nutrition, training and profile data live in the Go backend (`pt_backend`),
+hosted at `https://ptserver.redriver-772e9bcb.southindia.azurecontainerapps.io`.
+Users can't change it in the app. To run against a local backend, build with
+`--dart-define=API_BASE_URL=http://10.0.2.2:8080` (the host machine as seen
+from the Android emulator).
 
 Sign-in is Google through Auth0 (`auth0_flutter`). The first login opens a
 profile form (prefilled from the Google account) that registers the user with

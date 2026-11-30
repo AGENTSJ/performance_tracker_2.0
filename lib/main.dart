@@ -3,7 +3,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/db.dart';
-import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/config.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
@@ -22,7 +21,6 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   setUpDependencyInjection();
   await setupHiveDb();
-  await locator<ApiClient>().init();
   locator<AccountService>().connectApiToAuth();
   var config = locator<ConfigService>();
   await config.setUpTheme();

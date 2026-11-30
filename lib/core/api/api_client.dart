@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// A failed API call. [code] is the backend's machine-readable error code
 /// (`VALIDATION_FAILED`, `CONFLICT`, ...), or [networkError] / [badResponse]
@@ -53,20 +52,18 @@ class ApiException implements Exception {
 /// (set by the auth service), so switching auth provider doesn't touch
 /// callers.
 class ApiClient {
-  static const _baseUrlKey = 'apiBaseUrl';
-
-  /// Default server: the dev machine on the local network. Override at build
-  /// time with `--dart-define=API_BASE_URL=http://10.0.2.2:8080` (10.0.2.2 is
-  /// the host machine as seen from the Android emulator).
-  static const defaultBaseUrl = String.fromEnvironment(
+  /// The production server. For local development, override at build time
+  /// with `--dart-define=API_BASE_URL=http://10.0.2.2:8080` (10.0.2.2 is the
+  /// host machine as seen from the Android emulator).
+  static const baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://192.168.1.5:8080',
+    defaultValue:
+        'https://ptserver.redriver-772e9bcb.southindia.azurecontainerapps.io',
   );
 
   static const _timeout = Duration(seconds: 20);
 
   final http.Client _http = http.Client();
-  String _baseUrl = defaultBaseUrl;
 
   /// Extra headers for every request (the `Authorization` bearer token).
   Future<Map<String, String>> Function()? headersProvider;
@@ -78,24 +75,6 @@ class ApiClient {
   /// Called when the server says the signed-in login has no registered user
   /// (403 USER_NOT_REGISTERED), e.g. to show profile completion.
   void Function()? onNotRegistered;
-
-  String get baseUrl => _baseUrl;
-
-  /// Loads the saved server URL. Call once at startup.
-  Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _baseUrl = prefs.getString(_baseUrlKey) ?? defaultBaseUrl;
-  }
-
-  Future<void> setBaseUrl(String url) async {
-    var clean = url.trim();
-    while (clean.endsWith('/')) {
-      clean = clean.substring(0, clean.length - 1);
-    }
-    _baseUrl = clean;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_baseUrlKey, clean);
-  }
 
   /// Whether the server answers its health check.
   Future<bool> ping() async {
@@ -128,7 +107,7 @@ class ApiClient {
       for (final e in (query ?? const <String, String?>{}).entries)
         if (e.value != null) e.key: e.value!,
     };
-    final uri = Uri.parse('$_baseUrl$path')
+    final uri = Uri.parse('$baseUrl$path')
         .replace(queryParameters: params.isEmpty ? null : params);
 
     final request = http.Request(method, uri);
