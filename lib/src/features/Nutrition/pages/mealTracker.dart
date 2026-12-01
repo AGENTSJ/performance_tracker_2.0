@@ -439,19 +439,29 @@ class _MealTrackerState extends State<MealTrackerPage> {
     setState(() {});
   }
 
+  /// True while a FoodEntryPage is open, so a quick second tap can't push
+  /// it again.
+  bool _navigating = false;
+
   /// Opens the entry page for a catalog [food]; it logs the food itself.
   showAddFoodModal(Food food) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => FoodEntryPage(
-          food: food.clone(),
-          isCreateMode: true,
-          meal: widget.meal,
-          day: widget.day,
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FoodEntryPage(
+            food: food.clone(),
+            isCreateMode: true,
+            meal: widget.meal,
+            day: widget.day,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _navigating = false;
+    }
     if (!mounted) return;
     foodNameControl.text = '';
     showSearchRes = false;
@@ -474,17 +484,23 @@ class _MealTrackerState extends State<MealTrackerPage> {
   }
 
   showAddFoodModalUpdateMode(Food food) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => FoodEntryPage(
-          food: food,
-          isCreateMode: false,
-          meal: widget.meal,
-          day: widget.day,
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FoodEntryPage(
+            food: food,
+            isCreateMode: false,
+            meal: widget.meal,
+            day: widget.day,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _navigating = false;
+    }
     if (!mounted) return;
     setState(() {});
   }

@@ -9,7 +9,7 @@ import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/addVolumeDialog.dart';
-import 'package:performance_tracker/src/features/Workout/widgets/percentDropCard.component.dart';
+import 'package:performance_tracker/src/features/Workout/pages/workoutSettings.page.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/progressChart.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/setDetails.component.dart';
 
@@ -125,11 +125,11 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
     refreshState();
   }
 
-  /// [percentDrop] null resets the workout to the default drop per set.
-  handlePercentDropChanged(double? percentDrop) async {
-    await runWithLoader(
-      context,
-      () => workoutService.setPercentDrop(w, percentDrop),
+  /// Opens the workout's settings (drop per set). They save onto [w] directly,
+  /// so a rebuild on return picks up the change (e.g. in the progress chart).
+  handleOpenSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => WorkoutSettingsPage(workout: w)),
     );
     refreshState();
   }
@@ -143,6 +143,14 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
           backgroundColor: BACKGROUND,
           title: const Text('Workout Details'),
           scrolledUnderElevation: 0,
+          actions: [
+            if (workout != null)
+              IconButton(
+                tooltip: 'Workout settings',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: handleOpenSettings,
+              ),
+          ],
         ),
         body: workout == null
             ? (loadError == null
@@ -370,12 +378,6 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                       ),
                     ],
                   ),
-                ),
-                SizedBox(height: 20.h),
-                // Drop per set
-                PercentDropCard(
-                  workout: w,
-                  onChanged: handlePercentDropChanged,
                 ),
                 SizedBox(height: 20.h),
                 // Notes

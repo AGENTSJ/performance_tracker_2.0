@@ -225,14 +225,24 @@ class _MealContainerState extends State<MealContainer>
   // The home page listens to DayService.changes and reloads after every
   // log, edit or removal, so these only refresh this meal's own total.
 
+  /// True while a pushed page is open, so a quick second tap can't push
+  /// the same page again.
+  bool _navigating = false;
+
   handleNavigation() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) =>
-            MealTrackerPage(meal: widget.meal, day: widget.day),
-      ),
-    );
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) =>
+              MealTrackerPage(meal: widget.meal, day: widget.day),
+        ),
+      );
+    } finally {
+      _navigating = false;
+    }
     if (!mounted) return;
     setState(() {
       setCalories(false);
@@ -264,19 +274,26 @@ class _MealContainerState extends State<MealContainer>
   }
 
   handleFoodClick(Food food) async {
-    await Future.delayed(Duration(milliseconds: 150));
-    if (!mounted) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => FoodEntryPage(
-          food: food,
-          isCreateMode: false,
-          meal: widget.meal,
-          day: widget.day,
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      // Lets the tap ripple show before the page covers it.
+      await Future.delayed(Duration(milliseconds: 150));
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FoodEntryPage(
+            food: food,
+            isCreateMode: false,
+            meal: widget.meal,
+            day: widget.day,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      _navigating = false;
+    }
     if (!mounted) return;
     setState(() {
       setCalories(false);

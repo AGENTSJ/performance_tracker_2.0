@@ -343,12 +343,6 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
       );
       return;
     }
-    if (widget.workout.sets.any((s) => s.value == weight)) {
-      showErrorToast(
-        ApiException(code: 'LOCAL', message: 'A $weight kg set already exists'),
-      );
-      return;
-    }
     final added = await runWithLoader(
       context,
       () => workoutService.addSet(widget.workout, weight),
