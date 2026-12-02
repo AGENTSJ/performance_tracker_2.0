@@ -44,14 +44,21 @@ class FoodService {
   CancelToken? _genCancelToken;
 
   /// The first [pageLimit] catalog foods matching [key] (by name when blank).
-  Future<List<Food>> searchFood(String key) async {
-    return (await _foodRepo.getFoods(search: key)).items;
+  /// With [personalOnly] only the foods the user created are searched.
+  Future<List<Food>> searchFood(String key, {bool personalOnly = false}) async {
+    return (await _foodRepo.getFoods(
+      search: key,
+      myFoodsOnly: personalOnly,
+    )).items;
   }
 
   /// The first [pageLimit] catalog foods matching [search], with the total
-  /// number of matches.
-  Future<Paged<Food>> listFoods({String search = ''}) {
-    return _foodRepo.getFoods(search: search);
+  /// number of matches. With [personalOnly] only the user's own foods.
+  Future<Paged<Food>> listFoods({
+    String search = '',
+    bool personalOnly = false,
+  }) {
+    return _foodRepo.getFoods(search: search, myFoodsOnly: personalOnly);
   }
 
   /// Foods eaten in [meal] over the 5 days before [day], each with the amount

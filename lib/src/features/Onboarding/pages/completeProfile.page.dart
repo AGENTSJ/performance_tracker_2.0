@@ -7,6 +7,7 @@ import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/user.model.dart';
 import 'package:performance_tracker/core/services/account.service.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Onboarding/components/onboarding.components.dart';
 
@@ -150,14 +151,14 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
                 },
               ),
               gap,
-              DropdownButtonFormField<Gender>(
+              AppSelectFormField<Gender>(
                 value: _gender,
                 decoration: onboardingInputDecoration('Gender'),
                 items: [
                   for (final g in Gender.values)
-                    DropdownMenuItem(
+                    AppSelectItem(
                       value: g,
-                      child: Text(g.name[0].toUpperCase() + g.name.substring(1)),
+                      label: g.name[0].toUpperCase() + g.name.substring(1),
                     ),
                 ],
                 onChanged: (g) => setState(() => _gender = g ?? _gender),
@@ -217,12 +218,12 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
                 ],
               ),
               gap,
-              DropdownButtonFormField<ActivityLevel>(
+              AppSelectFormField<ActivityLevel>(
                 value: _activityLevel,
                 decoration: onboardingInputDecoration('Activity level'),
                 items: [
                   for (final a in ActivityLevel.values)
-                    DropdownMenuItem(value: a, child: Text(_activityLabel(a))),
+                    AppSelectItem(value: a, label: _activityLabel(a)),
                 ],
                 onChanged: (a) =>
                     setState(() => _activityLevel = a ?? _activityLevel),

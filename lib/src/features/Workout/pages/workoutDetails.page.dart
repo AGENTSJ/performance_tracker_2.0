@@ -1,9 +1,9 @@
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
@@ -550,87 +550,30 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                                 ],
                               ),
                               if (selectedSetForProgress != null) ...[
-                                SizedBox(height: 5.h),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: DropdownButton2<WorkSet>(
-                                        isExpanded: true,
-                                        isDense: true,
-                                        value: selectedSetForProgress,
-                                        hint: Text(
-                                          'Select a set',
-                                          style: TextStyle(
-                                            fontSize: 14.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                        ),
-                                        items: w.sets.map((
-                                          WorkSet workSet,
-                                        ) {
-                                          return DropdownMenuItem<WorkSet>(
-                                            value: workSet,
-                                            child: Text(
-                                              workSet.value.toString(),
-                                              style: TextStyle(
-                                                fontSize: 14.sp,
-                                                fontWeight: FontWeight.w500,
-                                                color: TEXT_PRIMARY,
-                                              ),
-                                            ),
-                                          );
-                                        }).toList(),
-                                        onChanged: (WorkSet? newValue) {
-                                          setState(() {
-                                            selectedSetForProgress = newValue;
-                                          });
-                                        },
-                                        buttonStyleData: ButtonStyleData(
-                                          height: 30.h,
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 5.w,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: SURFACE,
-                                            borderRadius: BorderRadius.circular(
-                                              8.r,
-                                            ),
-                                            border: Border.all(
-                                              color: BORDER_PRIMARY,
-                                              width: 1,
-                                            ),
-                                          ),
-                                        ),
-                                        iconStyleData: IconStyleData(
-                                          icon: Icon(
-                                            Icons.keyboard_arrow_down_rounded,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                          iconSize: 20.w,
-                                        ),
-                                        dropdownStyleData: DropdownStyleData(
-                                          padding: EdgeInsets.zero,
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(
-                                              8.r,
-                                            ),
-                                            color: SURFACE2,
-                                            border: Border.all(
-                                              color: BORDER_PRIMARY,
-                                              width: 1,
-                                            ),
-                                          ),
-                                        ),
-                                        underline: const SizedBox.shrink(),
-                                        menuItemStyleData: MenuItemStyleData(
-                                          height: 42.h,
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 12.w,
-                                          ),
-                                        ),
+                                SizedBox(height: 8.h),
+                                AppSelect<WorkSet>(
+                                  compact: true,
+                                  value: selectedSetForProgress,
+                                  hint: 'Select a set',
+                                  // Sets can share a weight, so each one is
+                                  // numbered in the order they're listed.
+                                  items: [
+                                    for (final (i, workSet) in w.sets.indexed)
+                                      AppSelectItem(
+                                        value: workSet,
+                                        label:
+                                            'Set ${i + 1} · ${_kg(workSet.value)} kg',
+                                        subtitle: workSet.enabled
+                                            ? 'Max ${workSet.pr} reps'
+                                            : 'Max ${workSet.pr} reps · disabled',
+                                        leading: _setNumberBadge(i + 1),
                                       ),
-                                    ),
                                   ],
+                                  onChanged: (WorkSet? newValue) {
+                                    setState(() {
+                                      selectedSetForProgress = newValue;
+                                    });
+                                  },
                                 ),
                               ],
                             ],
@@ -868,4 +811,27 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
     if (!mounted) return;
     setState(() {});
   }
+
+  /// "60" for 60.0, "62.5" otherwise.
+  static String _kg(double value) => value == value.roundToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+
+  Widget _setNumberBadge(int number) => Container(
+    width: 22.w,
+    height: 22.w,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: PRIMARY.withValues(alpha: 0.12),
+      shape: BoxShape.circle,
+    ),
+    child: Text(
+      '$number',
+      style: TextStyle(
+        fontSize: 11.sp,
+        fontWeight: FontWeight.w700,
+        color: PRIMARY,
+      ),
+    ),
+  );
 }

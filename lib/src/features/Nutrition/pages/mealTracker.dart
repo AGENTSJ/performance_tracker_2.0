@@ -99,9 +99,11 @@ class _MealTrackerState extends State<MealTrackerPage> {
                 },
               ),
               SizedBox(height: 10.h),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Material(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _personalFoodsChip(),
+                  Material(
                   color: PRIMARY.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(10.r),
                   child: InkWell(
@@ -141,6 +143,7 @@ class _MealTrackerState extends State<MealTrackerPage> {
                     ),
                   ),
                 ),
+                ],
               ),
               if (showSearchRes) ...[
                 // search
@@ -149,7 +152,7 @@ class _MealTrackerState extends State<MealTrackerPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Search results',
+                      personalOnly ? 'Personal foods' : 'Search results',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: TEXT_SECONDARY,
@@ -195,7 +198,10 @@ class _MealTrackerState extends State<MealTrackerPage> {
                         ),
                       ] else if (searchfoods.isEmpty) ...[
                         EmptyResultsWidget(
-                          insideText: "No food with such name was found..",
+                          insideText:
+                              personalOnly && foodNameControl.text.isEmpty
+                              ? "You haven't created any foods yet"
+                              : "No food with such name was found..",
                         ),
                       ] else
                         ...searchfoods.map(
@@ -405,9 +411,61 @@ class _MealTrackerState extends State<MealTrackerPage> {
   }
 
   handleSearchClose() {
+    // Closing the results also turns the filter off, or an empty search
+    // would keep listing personal foods.
+    _searchId++;
     setState(() {
       showSearchRes = false;
+      personalOnly = false;
     });
+  }
+
+  /// Only foods the user created are searched (and, with no search text,
+  /// all of them are listed).
+  bool personalOnly = false;
+
+  void togglePersonalOnly() {
+    personalOnly = !personalOnly;
+    handleSearchChange(foodNameControl.text);
+  }
+
+  Widget _personalFoodsChip() {
+    final on = personalOnly;
+    return Material(
+      color: on ? PRIMARY.withValues(alpha: 0.14) : Colors.transparent,
+      borderRadius: BorderRadius.circular(10.r),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10.r),
+        onTap: togglePersonalOnly,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10.r),
+            border: Border.all(color: on ? PRIMARY : BORDER_PRIMARY),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                on ? Icons.check_rounded : Icons.person_outline_rounded,
+                size: 15.sp,
+                color: on ? PRIMARY : TEXT_SECONDARY,
+              ),
+              SizedBox(width: 6.w),
+              Text(
+                'Personal Foods',
+                style: TextStyle(
+                  color: on ? PRIMARY : TEXT_SECONDARY,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13.sp,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   bool fetching = false;
@@ -417,11 +475,11 @@ class _MealTrackerState extends State<MealTrackerPage> {
 
   handleSearchChange(String str) async {
     final searchId = ++_searchId;
-    showSearchRes = foodNameControl.text.isNotEmpty;
+    showSearchRes = foodNameControl.text.isNotEmpty || personalOnly;
     searchfoods = [];
     fetching = true;
     setState(() {});
-    if (foodNameControl.text.isEmpty) {
+    if (!showSearchRes) {
       return;
     }
     // Wait for typing to pause before asking the server.
@@ -429,7 +487,7 @@ class _MealTrackerState extends State<MealTrackerPage> {
     if (searchId != _searchId) return;
     List<Food> results = [];
     try {
-      results = await foodService.searchFood(str);
+      results = await foodService.searchFood(str, personalOnly: personalOnly);
     } catch (e) {
       if (searchId == _searchId) showErrorToast(e);
     }
@@ -463,7 +521,18 @@ class _MealTrackerState extends State<MealTrackerPage> {
       _navigating = false;
     }
     if (!mounted) return;
+    _resetSearch();
+  }
+
+  /// Clears the search text; with the Personal Foods filter on, the list of
+  /// personal foods shows again.
+  void _resetSearch() {
     foodNameControl.text = '';
+    if (personalOnly) {
+      handleSearchChange('');
+      return;
+    }
+    _searchId++;
     showSearchRes = false;
     searchfoods = [];
     setState(() {});
@@ -521,13 +590,11 @@ class _MealTrackerState extends State<MealTrackerPage> {
       () => dayService.logFood(widget.day, widget.meal, returnedFood),
     );
     if (!mounted) return;
-    setState(() {
-      if (logged != null) {
-        foodNameControl.text = '';
-        showSearchRes = false;
-        searchfoods = [];
-      }
-    });
+    if (logged != null) {
+      _resetSearch();
+    } else {
+      setState(() {});
+    }
   }
 }
 

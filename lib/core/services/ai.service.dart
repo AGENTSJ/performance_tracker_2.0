@@ -4,6 +4,7 @@ import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/services/key.service.dart';
 import 'package:performance_tracker/core/services/log.service.dart';
 import 'package:performance_tracker/core/services/rest.service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:performance_tracker/src/features/Coach/models/AiResponse.model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -52,7 +53,25 @@ class AiService {
 
   AiService() {
     setModels();
+    _loadSelectedModels();
   }
+
+  /// The selected chat/food model and act model, for screens that show them.
+  /// They follow every change, wherever it's made.
+  final ValueNotifier<String> selectedModelNotifier = ValueNotifier(
+    defaultModel,
+  );
+  final ValueNotifier<String> selectedActModelNotifier = ValueNotifier(
+    defaultModel,
+  );
+
+  Future<void> _loadSelectedModels() async {
+    selectedModelNotifier.value = await getSelectedModel();
+    selectedActModelNotifier.value = await getSelectedActModel();
+  }
+
+  /// [model] ("models/gemini-2.0-flash") without the "models/" prefix.
+  static String modelLabel(String model) => model.replaceFirst('models/', '');
 
   /// The currently selected Gemini model name, or [defaultModel] if none set.
   Future<String> getSelectedModel() async {
@@ -63,6 +82,7 @@ class AiService {
   Future<void> setSelectedModel(String modelName) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keySelectedModel, modelName);
+    selectedModelNotifier.value = modelName;
   }
 
   /// The model used for coach "act" (advice application), or [defaultModel].
@@ -74,6 +94,7 @@ class AiService {
   Future<void> setSelectedActModel(String modelName) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keySelectedActModel, modelName);
+    selectedActModelNotifier.value = modelName;
   }
 
   /// Fetches the Gemini models available for the configured API key, keeping

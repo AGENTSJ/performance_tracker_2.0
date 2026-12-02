@@ -13,6 +13,7 @@ import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/dataAdaptation.service.dart';
 import 'package:performance_tracker/core/services/avatar.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/goals.widget.dart';
@@ -327,22 +328,18 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
                     ),
                     SizedBox(width: 10.w),
                     Expanded(
-                      child: DropdownButtonFormField<Gender>(
+                      child: AppSelectFormField<Gender>(
                         key: ValueKey('gender-$_formVersion'),
                         value: _selectedGender,
                         decoration: getInputDecoration("Gender"),
-                        items: Gender.values.map((gender) {
-                          return DropdownMenuItem(
-                            value: gender,
-                            child: Text(
-                              gender.name,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w400,
-                                color: TEXT_PRIMARY,
-                              ),
+                        items: [
+                          for (final gender in Gender.values)
+                            AppSelectItem(
+                              value: gender,
+                              label: gender.name[0].toUpperCase() +
+                                  gender.name.substring(1),
                             ),
-                          );
-                        }).toList(),
+                        ],
                         onChanged: (genderVal) {
                           if (genderVal != null) _selectedGender = genderVal;
                         },
@@ -389,24 +386,14 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
                   ],
                 ),
               ),
-              DropdownButtonFormField<ActivityLevel>(
+              AppSelectFormField<ActivityLevel>(
                 key: ValueKey('activity-$_formVersion'),
                 value: _selectedActivity,
                 decoration: getInputDecoration("Activity level"),
-                items: ActivityLevel.values
-                    .map(
-                      (level) => DropdownMenuItem(
-                        value: level,
-                        child: Text(
-                          _activityLabel(level),
-                          style: TextStyle(
-                            fontWeight: FontWeight.w400,
-                            color: TEXT_PRIMARY,
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
+                items: [
+                  for (final level in ActivityLevel.values)
+                    AppSelectItem(value: level, label: _activityLabel(level)),
+                ],
                 onChanged: (level) {
                   if (level != null) _selectedActivity = level;
                 },

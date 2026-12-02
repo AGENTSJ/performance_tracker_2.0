@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 
 /// How many past years the year picker offers, besides the current one.
@@ -58,69 +59,73 @@ class _SessionFilterDialogState extends State<_SessionFilterDialog> {
     if (month == null || (day != null && day! > _daysInMonth)) day = null;
   }
 
+  /// The month and day selects use 0 for "any" (null in the filter).
+  static const _any = 0;
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: SURFACE2,
-      title: Text('Filter workouts', style: TextStyle(fontSize: 20)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16.r)),
+      title: Text(
+        'Filter workouts',
+        style: TextStyle(
+          fontSize: 18.sp,
+          fontWeight: FontWeight.w700,
+          color: TEXT_PRIMARY,
+        ),
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _field(
             'Year',
-            DropdownButton<int>(
+            AppSelect<int>(
               value: year,
-              isExpanded: true,
               items: [
-                for (final y in _years)
-                  DropdownMenuItem(value: y, child: Text('$y')),
+                for (final y in _years) AppSelectItem(value: y, label: '$y'),
               ],
               onChanged: (value) => setState(() {
-                year = value!;
+                year = value ?? year;
                 _keepDayValid();
               }),
             ),
           ),
           _field(
             'Month (optional)',
-            DropdownButton<int?>(
-              value: month,
-              isExpanded: true,
+            AppSelect<int>(
+              value: month ?? _any,
               items: [
-                const DropdownMenuItem(value: null, child: Text('Any month')),
+                const AppSelectItem(value: _any, label: 'Any month'),
                 for (var m = 1; m <= 12; m++)
-                  DropdownMenuItem(
-                    value: m,
-                    child: Text(Months.values[m - 1].name),
-                  ),
+                  AppSelectItem(value: m, label: Months.values[m - 1].name),
               ],
               onChanged: (value) => setState(() {
-                month = value;
+                month = (value == null || value == _any) ? null : value;
                 _keepDayValid();
               }),
             ),
           ),
           _field(
             'Day (optional)',
-            DropdownButton<int?>(
-              value: day,
-              isExpanded: true,
-              hint: Text(month == null ? 'Pick a month first' : 'Any day'),
-              disabledHint: Text('Pick a month first'),
+            AppSelect<int>(
+              value: month == null ? null : (day ?? _any),
+              disabledHint: 'Pick a month first',
               items: month == null
-                  ? null
+                  ? const []
                   : [
-                      const DropdownMenuItem(
-                        value: null,
-                        child: Text('Any day'),
-                      ),
+                      const AppSelectItem(value: _any, label: 'Any day'),
                       for (var d = 1; d <= _daysInMonth; d++)
-                        DropdownMenuItem(value: d, child: Text('$d')),
+                        AppSelectItem(value: d, label: '$d'),
                     ],
               onChanged: month == null
                   ? null
-                  : (value) => setState(() => day = value),
+                  : (value) => setState(
+                      () => day = (value == null || value == _any)
+                          ? null
+                          : value,
+                    ),
             ),
           ),
         ],
@@ -143,14 +148,19 @@ class _SessionFilterDialogState extends State<_SessionFilterDialog> {
 
   Widget _field(String label, Widget input) {
     return Padding(
-      padding: EdgeInsets.only(bottom: 12.h),
+      padding: EdgeInsets.only(bottom: 14.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: TextStyle(color: TEXT_SECONDARY, fontSize: 12.sp),
+            style: TextStyle(
+              color: TEXT_SECONDARY,
+              fontSize: 12.sp,
+              fontWeight: FontWeight.w600,
+            ),
           ),
+          SizedBox(height: 6.h),
           input,
         ],
       ),

@@ -25,6 +25,16 @@ class LogRepository {
     await _box.clear();
   }
 
+  /// Deletes every log written before [cutoff]; returns how many were removed.
+  Future<int> removeLogsBefore(DateTime cutoff) async {
+    final keys = _box.keys
+        .where((key) => _box.get(key)?.timestamp.isBefore(cutoff) ?? false)
+        .toList();
+    if (keys.isEmpty) return 0;
+    await _box.deleteAll(keys);
+    return keys.length;
+  }
+
   List<LogModel> getAllLogs() {
     return _box.values.toList().reversed.toList();
   }

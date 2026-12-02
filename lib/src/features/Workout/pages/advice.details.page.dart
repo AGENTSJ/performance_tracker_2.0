@@ -1,9 +1,9 @@
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/advice.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/advice.service.dart';
@@ -303,31 +303,21 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
                                   style: TextStyle(color: TEXT_PRIMARY),
                                 ),
                               )
-                            : DropdownButtonHideUnderline(
-                                child: DropdownButton2<AdviceCategory>(
-                                  isExpanded: true,
-                                  value: _category,
-                                  items: AdviceCategory.values.map((category) {
-                                    return DropdownMenuItem<AdviceCategory>(
+                            : AppSelect<AdviceCategory>(
+                                compact: true,
+                                value: _category,
+                                items: [
+                                  for (final category in AdviceCategory.values)
+                                    AppSelectItem(
                                       value: category,
-                                      child: Text(
-                                        category.displayName,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(color: TEXT_PRIMARY),
-                                      ),
-                                    );
-                                  }).toList(),
-                                  onChanged: (value) {
-                                    if (value != null) {
-                                      setState(() => _category = value);
-                                    }
-                                  },
-                                  buttonStyleData: const ButtonStyleData(
-                                    padding: EdgeInsets.symmetric(horizontal: 12),
-                                    height: 40,
-                                  ),
-                                  menuItemStyleData: const MenuItemStyleData(height: 40),
-                                ),
+                                      label: category.displayName,
+                                    ),
+                                ],
+                                onChanged: (value) {
+                                  if (value != null) {
+                                    setState(() => _category = value);
+                                  }
+                                },
                               ),
                       ),
                     ],
@@ -349,26 +339,20 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
                         ),
                       ),
                       Expanded(
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton2<AdviceStatus>(
-                            isExpanded: true,
-                            hint: Text("Choose",style: TextStyle(color: TEXT_PRIMARY),),
-                            value: _status,
-                            items: AdviceStatus.values.map((status) {
-                              return DropdownMenuItem<AdviceStatus>(
+                        child: AppSelect<AdviceStatus>(
+                          compact: true,
+                          hint: 'Choose',
+                          value: _status,
+                          items: [
+                            for (final status in AdviceStatus.values)
+                              AppSelectItem(
                                 value: status,
-                                child: Text(AdviceService.titles[status] ?? status.name,style: TextStyle(color: TEXT_PRIMARY),),
-                              );
-                            }).toList(),
-                            onChanged: (value) {
-                              handleStatusChange(value!);
-                            },
-                            buttonStyleData: const ButtonStyleData(
-                              padding: EdgeInsets.symmetric(horizontal: 12),
-                              height: 40,
-                            ),
-                            menuItemStyleData: const MenuItemStyleData(height: 40),
-                          ),
+                                label: AdviceService.titles[status] ?? status.name,
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) handleStatusChange(value);
+                          },
                         ),
                       ),
                     ],

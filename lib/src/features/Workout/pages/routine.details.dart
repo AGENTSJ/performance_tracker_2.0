@@ -135,416 +135,520 @@ class RoutineDetailsState extends State<RoutineDetails> {
                       setRoutineUi(widget.isCreateMode);
                     },
                   ))
-          : Padding(
-        padding: EdgeInsets.all(14.0.w),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              // header
-              Container(
-                decoration: BoxDecoration(
-                  color: SURFACE2,
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Padding(
-                        padding: EdgeInsets.all(8.0.w),
-                        child: isNameEdit
-                            ? TextField(
-                                controller: routineNameController,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 20.sp,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              )
-                            : Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Expanded(
-                                    flex: 5,
-                                    child: Text(
-                                      routine?.name ?? '',
-                                      softWrap: true,
-                                      maxLines: 2,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w500,
-                                        fontSize: 20.sp,
-                                      ),
-                                    ),
-                                  ),
-                                  if (isCustom)
-                                  Expanded(
-                                    child: TextButton(
-                                      onPressed: () {
-                                        this.isEditModeOn = true;
-                                        this.isNameEdit = true;
-                                        refreshState();
-                                      },
-                                      child: Icon(FontAwesomeIcons.penToSquare),
-                                    ),
-                                  ),
-                                ],
-                              ),
+          : ListView(
+              padding: EdgeInsets.fromLTRB(16.w, 4.h, 16.w, 24.h),
+              children: [
+                _headerCard(),
+                SizedBox(height: 16.h),
+                _section(
+                  title: 'Workouts',
+                  count: workouts.length,
+                  trailing: TextButton.icon(
+                    onPressed: () {
+                      handleAddRoutine();
+                    },
+                    icon: Icon(Icons.add_rounded, size: 18.sp),
+                    label: Text(
+                      'Add',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
-                ),
-              ),
-              SizedBox(height: 20.h),
-              // Workouts
-              Container(
-                decoration: BoxDecoration(
-                  color: SURFACE2,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                width: double.infinity,
-                child: Column(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: BORDER_SECONDARY),
-                        ),
-                        borderRadius: BorderRadius.circular(8.r),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.all(12.0.r),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              "Workouts",
-                              style: TextStyle(
-                                fontSize: 16.sp,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            TextButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: SURFACE,
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                minimumSize: Size(20.w, 20.h),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadiusGeometry.circular(
-                                    8.r,
-                                  ),
-                                ),
-                              ),
-                              onPressed: () {
-                                handleAddRoutine();
-                              },
-                              child: Icon(Icons.add, size: 20.sp),
-                            ),
-                          ],
-                        ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: PRIMARY,
+                      backgroundColor: PRIMARY.withValues(alpha: 0.10),
+                      padding: EdgeInsets.symmetric(horizontal: 10.w),
+                      minimumSize: Size(0, 32.h),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20.r),
                       ),
                     ),
-                    if (workouts.isEmpty)
-                      Padding(
-                        padding: EdgeInsets.all(12.0.r),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: SURFACE2,
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          width: double.infinity,
-                          child: Padding(
-                            padding: const EdgeInsets.all(8.0),
-                            child: Column(
-                              children: [
-                                Icon(
-                                  FontAwesomeIcons.faceGrinWink,
-                                  color: Colors.grey,
-                                ),
-                                SizedBox(height: 10.h),
-                                Text(
-                                  "Add workouts to routine",
-                                  style: TextStyle(color: Colors.grey),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (workouts.isNotEmpty)
-                      Material(
-                        color: SURFACE2,
-                        borderRadius: BorderRadius.circular(8.r),
-                        child: ReorderableListView(
+                  ),
+                  child: workouts.isEmpty
+                      ? _emptyRow(
+                          FontAwesomeIcons.dumbbell,
+                          'No workouts yet · tap Add to pick some',
+                        )
+                      : ReorderableListView(
                           // Sessions keep the order workouts were added in.
                           buildDefaultDragHandles: isCustom,
                           shrinkWrap: true,
-                          physics: NeverScrollableScrollPhysics(),
+                          physics: const NeverScrollableScrollPhysics(),
                           children: [
-                            ...workouts.map((work) {
-                              return Material(
-                                key: ValueKey(work.id),
-                                color: SURFACE2,
-                                child: InkWell(
-                                  onTap: () {
-                                    handleGoToWorkOutDetails(work);
-                                  },
-                                  child: Container(
-                                    width: double.infinity,
-                                    decoration: BoxDecoration(
-                                      border: Border(
-                                        bottom: BorderSide(
-                                          color: BORDER_SECONDARY,
-                                        ),
-                                      ),
-                                      borderRadius: BorderRadius.circular(8.r),
-                                    ),
-                                    child: Padding(
-                                      padding: EdgeInsets.all(12.0.r),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            isCustom
-                                                ? Icons.drag_handle
-                                                : FontAwesomeIcons.dumbbell,
-                                            size: isCustom ? 17.sp : 13.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                          SizedBox(width: 10.w),
-                                          Expanded(
-                                            child: Text(
-                                              "${work.name} (${work.sets.where((s) => s.enabled).length})",
-                                              style: TextStyle(
-                                                fontSize: 15.sp,
-                                                fontWeight: FontWeight.w500,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ),
-                                          TextButton(
-                                            style: ElevatedButton.styleFrom(
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              minimumSize: Size(20.w, 20.h),
-                                              shape: RoundedRectangleBorder(
-                                                borderRadius:
-                                                    BorderRadiusGeometry.circular(
-                                                      8.r,
-                                                    ),
-                                              ),
-                                            ),
-                                            onPressed: () {
-                                              handleRemoveWorkout(work);
-                                            },
-                                            child: Icon(
-                                              Icons.close,
-                                              size: 20.sp,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            }),
+                            for (final (i, work) in workouts.indexed)
+                              _workoutRow(work, i),
                           ],
                           onReorder: (oldIndex, newIndex) {
                             if (!isCustom) return;
                             handleReorder(oldIndex, newIndex);
                           },
                         ),
-                      ),
-                  ],
                 ),
-              ),
-              SizedBox(height: 20.h),
-              // Volume
-              Container(
-                decoration: BoxDecoration(
-                  color: SURFACE2,
-                  borderRadius: BorderRadius.circular(8.r),
+                SizedBox(height: 16.h),
+                _section(
+                  title: 'Volume',
+                  subtitle: 'Sets per muscle from the active sets',
+                  child: volumes.isEmpty
+                      ? _emptyRow(
+                          Icons.bar_chart_rounded,
+                          'Add workouts with volume to see it here',
+                        )
+                      : _volumeBars(),
                 ),
-                child: Column(
-                  children: [
-                    Container(
-                      height: 50.h,
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: BORDER_SECONDARY),
-                        ),
-                        borderRadius: BorderRadius.circular(8.r),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12.r),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              "Volume",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w500,
-                                fontSize: 15.sp,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Column(
-                      children: [
-                        if (volumes.isEmpty) ...[
-                          SizedBox(
-                            height: 100.h,
-                            width: double.infinity,
-                            child: empty,
-                          ),
-                        ] else
-                          ...volumes.map((vol) {
-                            return Container(
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  bottom: BorderSide(color: BORDER_SECONDARY),
-                                ),
-                                borderRadius: BorderRadius.circular(8.r),
-                              ),
-                              child: Padding(
-                                padding: EdgeInsets.all(12.0.r),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(child: Text(vol.muscleName)),
-                                    Expanded(
-                                      child: Center(
-                                        child: Text(vol.volume.toStringAsFixed(1)),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (isCustom) ...[
-              SizedBox(height: 20.h),
-              // Notes
-              Container(
-                decoration: BoxDecoration(
-                  color: SURFACE2,
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        border: Border(
-                          bottom: BorderSide(color: BORDER_SECONDARY),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.all(12.0.r),
-                        child: Row(
-                          children: [
-                            Text(
-                              "Routine Description",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w500,
-                                fontSize: 16.sp,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.all(12.0.r),
+                if (isCustom) ...[
+                  SizedBox(height: 16.h),
+                  _section(
+                    title: 'Description',
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(12.w, 0, 12.w, 12.h),
                       child: TextField(
                         controller: routineDescriptionController,
                         minLines: 3,
                         maxLines: null,
+                        style: TextStyle(fontSize: 14.sp, color: TEXT_PRIMARY),
                         decoration: InputDecoration(
                           filled: true,
                           fillColor: SURFACE,
                           hintText: "Add some notes about this routine",
+                          hintStyle: TextStyle(color: TEXT_TERTIARY),
                           border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10.r),
                             borderSide: BorderSide.none,
                           ),
                         ),
                       ),
                     ),
-                  ],
+                  ),
+                  SizedBox(height: 24.h),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      handleRemove();
+                    },
+                    icon: Icon(FontAwesomeIcons.trash, size: 12.sp),
+                    label: const Text("Delete routine"),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: ACCENT,
+                      side: BorderSide(color: ACCENT.withValues(alpha: 0.6)),
+                      padding: EdgeInsets.symmetric(vertical: 12.h),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+      bottomNavigationBar: isEditModeOn && routine != null
+          ? SafeArea(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 10.h),
+                child: ElevatedButton(
+                  onPressed: () {
+                    handleUpdateRoutine();
+                  },
+                  style: ElevatedButton.styleFrom(
+                    elevation: 0,
+                    padding: EdgeInsets.symmetric(vertical: 13.h),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12.r),
+                    ),
+                    backgroundColor: PRIMARY,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: const Text(
+                    "Save changes",
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
-              SizedBox(height: 20.h),
-              // Progress
-              SizedBox(height: 20.h),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      onPressed: () {
-                        handleRemove();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        elevation: 0,
-                        shadowColor: Colors.transparent,
-                        backgroundColor: SURFACE,
-                        foregroundColor: const Color.fromARGB(148, 255, 91, 91),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4.r),
-                          side: BorderSide(
-                            color: const Color.fromARGB(148, 255, 91, 91),
+            )
+          : null,
+    );
+  }
+
+  int get _activeSetCount => workouts.fold(
+    0,
+    (sum, w) => sum + w.sets.where((s) => s.enabled).length,
+  );
+
+  Widget _headerCard() {
+    return Container(
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: SURFACE2,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: BORDER_PRIMARY),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 42.r,
+                height: 42.r,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: PRIMARY.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12.r),
+                ),
+                child: Icon(
+                  isCustom
+                      ? FontAwesomeIcons.layerGroup
+                      : FontAwesomeIcons.calendarDay,
+                  color: PRIMARY,
+                  size: 16.sp,
+                ),
+              ),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: isNameEdit
+                    ? TextField(
+                        controller: routineNameController,
+                        autofocus: true,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 18.sp,
+                          fontWeight: FontWeight.w600,
+                          color: TEXT_PRIMARY,
+                        ),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Routine name',
+                          enabledBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: BORDER_PRIMARY),
+                          ),
+                          focusedBorder: UnderlineInputBorder(
+                            borderSide: BorderSide(color: PRIMARY),
                           ),
                         ),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Icon(
-                            FontAwesomeIcons.trash,
-                            color: const Color.fromARGB(189, 255, 82, 82),
-                            size: 12.w,
-                          ),
-                          SizedBox(width: 10.w),
                           Text(
-                            "Remove",
+                            routine?.name ?? '',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: const Color.fromARGB(189, 255, 82, 82),
+                              fontWeight: FontWeight.w700,
+                              fontSize: 18.sp,
+                              color: TEXT_PRIMARY,
+                            ),
+                          ),
+                          SizedBox(height: 2.h),
+                          Text(
+                            isCustom
+                                ? 'Custom routine'
+                                : MaterialLocalizations.of(
+                                    context,
+                                  ).formatFullDate(_sessionDate),
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              color: TEXT_SECONDARY,
                             ),
                           ),
                         ],
+                      ),
+              ),
+              if (isCustom && !isNameEdit)
+                IconButton(
+                  tooltip: 'Rename',
+                  onPressed: () {
+                    isEditModeOn = true;
+                    isNameEdit = true;
+                    refreshState();
+                  },
+                  icon: Icon(
+                    FontAwesomeIcons.penToSquare,
+                    size: 16.sp,
+                    color: TEXT_SECONDARY,
+                  ),
+                ),
+            ],
+          ),
+          SizedBox(height: 12.h),
+          Row(
+            children: [
+              _statChip(
+                FontAwesomeIcons.dumbbell,
+                '${workouts.length} ${workouts.length == 1 ? 'workout' : 'workouts'}',
+              ),
+              SizedBox(width: 8.w),
+              _statChip(
+                Icons.repeat_rounded,
+                '$_activeSetCount active ${_activeSetCount == 1 ? 'set' : 'sets'}',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _statChip(IconData icon, String label) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 5.h),
+      decoration: BoxDecoration(
+        color: SURFACE,
+        borderRadius: BorderRadius.circular(20.r),
+        border: Border.all(color: BORDER_PRIMARY),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 11.sp, color: PRIMARY),
+          SizedBox(width: 6.w),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.sp,
+              fontWeight: FontWeight.w600,
+              color: TEXT_PRIMARY,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// A titled card.
+  Widget _section({
+    required String title,
+    required Widget child,
+    String? subtitle,
+    int? count,
+    Widget? trailing,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: SURFACE2,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: BORDER_PRIMARY),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(14.w, 12.h, 10.w, 10.h),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            title,
+                            style: TextStyle(
+                              fontSize: 15.sp,
+                              fontWeight: FontWeight.w700,
+                              color: TEXT_PRIMARY,
+                            ),
+                          ),
+                          if (count != null && count > 0) ...[
+                            SizedBox(width: 8.w),
+                            Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 7.w,
+                                vertical: 1.h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: PRIMARY.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(20.r),
+                              ),
+                              child: Text(
+                                '$count',
+                                style: TextStyle(
+                                  fontSize: 11.sp,
+                                  fontWeight: FontWeight.w700,
+                                  color: PRIMARY,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (subtitle != null) ...[
+                        SizedBox(height: 2.h),
+                        Text(
+                          subtitle,
+                          style: TextStyle(
+                            fontSize: 11.sp,
+                            color: TEXT_SECONDARY,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (trailing != null) trailing,
+              ],
+            ),
+          ),
+          child,
+        ],
+      ),
+    );
+  }
+
+  Widget _emptyRow(IconData icon, String text) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14.w, 6.h, 14.w, 18.h),
+      child: Row(
+        children: [
+          Icon(icon, size: 16.sp, color: TEXT_TERTIARY),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12.sp, color: TEXT_TERTIARY),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _workoutRow(Workout work, int index) {
+    final sets = work.sets.where((s) => s.enabled).length;
+    return Material(
+      key: ValueKey(work.id),
+      color: SURFACE2,
+      child: InkWell(
+        onTap: () {
+          handleGoToWorkOutDetails(work);
+        },
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: BORDER_SECONDARY)),
+          ),
+          padding: EdgeInsets.fromLTRB(14.w, 10.h, 6.w, 10.h),
+          child: Row(
+            children: [
+              Container(
+                width: 26.r,
+                height: 26.r,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: PRIMARY.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Text(
+                  '${index + 1}',
+                  style: TextStyle(
+                    fontSize: 11.sp,
+                    fontWeight: FontWeight.w700,
+                    color: PRIMARY,
+                  ),
+                ),
+              ),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      work.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                        color: TEXT_PRIMARY,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      sets == 0
+                          ? 'No active sets'
+                          : '$sets active ${sets == 1 ? 'set' : 'sets'}',
+                      style: TextStyle(fontSize: 11.sp, color: TEXT_SECONDARY),
+                    ),
+                  ],
+                ),
+              ),
+              if (isCustom)
+                Icon(
+                  Icons.drag_indicator_rounded,
+                  size: 18.sp,
+                  color: TEXT_TERTIARY,
+                ),
+              IconButton(
+                tooltip: 'Remove from routine',
+                onPressed: () {
+                  handleRemoveWorkout(work);
+                },
+                icon: Icon(
+                  Icons.close_rounded,
+                  size: 18.sp,
+                  color: TEXT_SECONDARY,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _volumeBars() {
+    final maxVolume = volumes.fold<double>(
+      0,
+      (m, v) => v.volume > m ? v.volume : m,
+    );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(14.w, 0, 14.w, 14.h),
+      child: Column(
+        children: [
+          for (final vol in volumes)
+            Padding(
+              padding: EdgeInsets.only(bottom: 10.h),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 90.w,
+                    child: Text(
+                      vol.muscleName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12.sp, color: TEXT_PRIMARY),
+                    ),
+                  ),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(6.r),
+                      child: LinearProgressIndicator(
+                        value: maxVolume <= 0 ? 0 : vol.volume / maxVolume,
+                        minHeight: 8.h,
+                        backgroundColor: SURFACE,
+                        color: PRIMARY,
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 10.w),
+                  SizedBox(
+                    width: 36.w,
+                    child: Text(
+                      vol.volume.toStringAsFixed(1),
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        fontWeight: FontWeight.w600,
+                        color: TEXT_PRIMARY,
                       ),
                     ),
                   ),
                 ],
               ),
-              ],
-            ],
-          ),
-        ),
+            ),
+        ],
       ),
-      bottomNavigationBar: isEditModeOn && routine != null
-          ? Padding(
-              padding: EdgeInsets.all(10.w),
-              child: ElevatedButton(
-                onPressed: () {
-                  handleUpdateRoutine();
-                },
-                style: ElevatedButton.styleFrom(
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8.r),
-                  ),
-                  backgroundColor: PRIMARY,
-                ),
-                child: Text("Update", style: TextStyle(color: TEXT_PRIMARY)),
-              ),
-            )
-          : null,
     );
   }
 

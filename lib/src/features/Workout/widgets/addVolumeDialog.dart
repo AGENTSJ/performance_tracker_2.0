@@ -1,10 +1,10 @@
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/constants.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 
 class AddVolumeDialog extends StatefulWidget {
@@ -87,60 +87,19 @@ class _AddVolumeDialogState extends State<AddVolumeDialog> {
             // Muscle group field
             Text('Muscle group', style: labelStyle),
             SizedBox(height: 8.h),
-            Container(
-              padding: EdgeInsets.symmetric(horizontal: 12.w),
-              decoration: BoxDecoration(
-                color: SURFACE,
-                borderRadius: BorderRadius.circular(12.r),
-                border: Border.all(color: BORDER_PRIMARY),
-              ),
-              child: DropdownButton2<String>(
-                isExpanded: true,
-                isDense: true,
-                value: selectedMuscle,
-                hint: Text(
-                  'Select an option',
-                  style: TextStyle(color: TEXT_SECONDARY),
-                ),
-                items: TRAINABLE_MUSCLES.map((String muscle) {
-                  return DropdownMenuItem<String>(
-                    value: muscle,
-                    child: Text(
-                      muscle,
-                      style: TextStyle(fontSize: 14.sp, color: TEXT_PRIMARY),
-                    ),
-                  );
-                }).toList(),
-                onChanged: (String? newValue) {
-                  setState(() {
-                    selectedMuscle = newValue;
-                  });
-                },
-                buttonStyleData: ButtonStyleData(
-                  height: 48.h,
-                  padding: EdgeInsets.zero,
-                ),
-                iconStyleData: IconStyleData(
-                  icon: Icon(
-                    FontAwesomeIcons.chevronDown,
-                    size: 12.sp,
-                    color: TEXT_SECONDARY,
-                  ),
-                ),
-                dropdownStyleData: DropdownStyleData(
-                  maxHeight: 280.h,
-                  padding: EdgeInsets.zero,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12.r),
-                    color: SURFACE2,
-                  ),
-                ),
-                underline: const SizedBox.shrink(),
-                menuItemStyleData: MenuItemStyleData(
-                  height: 44.h,
-                  padding: EdgeInsets.symmetric(horizontal: 14.w),
-                ),
-              ),
+            AppSelect<String>(
+              value: selectedMuscle,
+              hint: 'Select a muscle group',
+              menuMaxHeight: 280.h,
+              items: [
+                for (final muscle in TRAINABLE_MUSCLES)
+                  AppSelectItem(value: muscle, label: muscle),
+              ],
+              onChanged: (String? newValue) {
+                setState(() {
+                  selectedMuscle = newValue;
+                });
+              },
             ),
             SizedBox(height: 16.h),
             // Volume field

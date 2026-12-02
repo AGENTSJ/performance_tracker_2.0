@@ -8,13 +8,19 @@ class FoodRepository {
   final _api = locator<ApiClient>();
 
   /// A page of active foods by name, or of those whose name matches [search]
-  /// (best match first).
-  Future<Paged<Food>> getFoods({String? search, int page = 1}) async {
+  /// (best match first). With [myFoodsOnly] the app default foods are left
+  /// out, so only foods the user created are listed.
+  Future<Paged<Food>> getFoods({
+    String? search,
+    bool myFoodsOnly = false,
+    int page = 1,
+  }) async {
     final query = search?.trim();
     final data = await _api.get(
       '/nutrition/foods',
       query: {
         'search': (query == null || query.isEmpty) ? null : query,
+        'myFoodsOnly': myFoodsOnly ? 'true' : null,
         ...pageQuery(page),
       },
     );

@@ -5,6 +5,7 @@ import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/db.dart';
 import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/config.service.dart';
+import 'package:performance_tracker/core/services/log.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/src/features/Dashboard/services/health.service.dart';
 import 'package:performance_tracker/src/features/Onboarding/pages/completeProfile.page.dart';
@@ -21,6 +22,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   setUpDependencyInjection();
   await setupHiveDb();
+  // Old AI logs are only noise; drop them without delaying startup.
+  locator<LogService>().pruneOldLogs().ignore();
   locator<AccountService>().connectApiToAuth();
   var config = locator<ConfigService>();
   await config.setUpTheme();
