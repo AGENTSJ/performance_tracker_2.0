@@ -46,6 +46,26 @@ class TrainingModulePageState extends State<TrainingModulePage> {
   User? user;
   bool isLoaded = false;
   Object? loadError;
+
+  /// Today's workouts the user collapsed; every other one shows its sets, so
+  /// newly added workouts start expanded.
+  final Set<int> collapsedIds = {};
+
+  bool get allCollapsed =>
+      workouts.isNotEmpty && workouts.every((w) => collapsedIds.contains(w.id));
+
+  void toggleAll() => setState(() {
+    if (allCollapsed) {
+      collapsedIds.clear();
+    } else {
+      collapsedIds.addAll(workouts.map((w) => w.id));
+    }
+  });
+
+  void toggleWorkout(Workout work) => setState(() {
+    if (!collapsedIds.remove(work.id)) collapsedIds.add(work.id);
+  });
+
   @override
   void initState() {
     setRoutineUi();
@@ -284,15 +304,45 @@ class TrainingModulePageState extends State<TrainingModulePage> {
                       ),
                       SizedBox(height: 20.h),
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            "Todays workouts",
-                            style: TextStyle(
-                              fontSize: 16.sp,
-                              fontWeight: FontWeight.w500,
+                          Expanded(
+                            child: Text(
+                              "Todays workouts",
+                              style: TextStyle(
+                                fontSize: 16.sp,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
+                          if (workouts.isNotEmpty) ...[
+                            TextButton.icon(
+                              onPressed: toggleAll,
+                              style: TextButton.styleFrom(
+                                backgroundColor: SURFACE2,
+                                foregroundColor: TEXT_SECONDARY,
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 10.w,
+                                  vertical: 6.h,
+                                ),
+                                minimumSize: Size(0, 0),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8.r),
+                                ),
+                              ),
+                              icon: Icon(
+                                allCollapsed
+                                    ? Icons.unfold_more
+                                    : Icons.unfold_less,
+                                size: 18.sp,
+                              ),
+                              label: Text(
+                                allCollapsed ? "Expand all" : "Collapse all",
+                                style: TextStyle(fontSize: 13.sp),
+                              ),
+                            ),
+                            SizedBox(width: 8.w),
+                          ],
                           IconButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: PRIMARY,
@@ -311,56 +361,25 @@ class TrainingModulePageState extends State<TrainingModulePage> {
                         ],
                       ),
                       SizedBox(height: 20.h),
-                      Container(
-                        decoration: BoxDecoration(
-                          color: SURFACE2,
-                          borderRadius: BorderRadius.circular(8.r),
-                        ),
-                        // Workouts stay in the order they were added.
-                        child: Column(
-                          children: [
-                            ...workouts.map(
-                              (work) => Container(
-                                key: ValueKey(work.id),
-                                decoration: BoxDecoration(
-                                  color: SURFACE2,
-                                  border: Border(
-                                    bottom: BorderSide(color: BORDER_PRIMARY),
-                                  ),
-                                  borderRadius: BorderRadius.circular(8.r),
-                                ),
-                                child: Padding(
-                                  padding: const EdgeInsets.all(1.0),
-                                  child: Stack(
-                                    children: [
-                                      WorkoutComponent(
-                                        workout: work,
-                                        onUpdated: (value) {},
-                                      ),
-                                      Positioned(
-                                        right: 0,
-                                        bottom: 12.r,
-                                        child: IconButton(
-                                          onPressed: () {
-                                            handleRemoveWorkout(work);
-                                          },
-                                          style: ElevatedButton.styleFrom(
-                                            backgroundColor: SURFACE,
-                                          ),
-                                          icon: Icon(
-                                            FontAwesomeIcons.xmark,
-                                            size: 18.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                      // Workouts stay in the order they were added.
+                      Column(
+                        children: [
+                          for (final work in workouts)
+                            Padding(
+                              key: ValueKey(work.id),
+                              padding: EdgeInsets.only(bottom: 10.h),
+                              child: WorkoutComponent(
+                                workout: work,
+                                expanded: !collapsedIds.contains(work.id),
+                                onToggle: () => toggleWorkout(work),
+                                onRemove: () => handleRemoveWorkout(work),
+                                onUpdated: (removed) {
+                                  // Deleted from its details page: reload.
+                                  if (removed) setRoutineUi();
+                                },
                               ),
                             ),
-                          ],
-                        ),
+                        ],
                       ),
 
                       if (workouts.isEmpty) ...[
@@ -403,6 +422,7 @@ class TrainingModulePageState extends State<TrainingModulePage> {
     if (updated == null || !mounted) return;
     routine = updated;
     workouts.removeWhere((w) => w.id == work.id);
+    collapsedIds.remove(work.id);
     setState(() {});
   }
 
