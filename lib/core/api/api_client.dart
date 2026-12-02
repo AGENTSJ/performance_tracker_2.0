@@ -208,3 +208,49 @@ double toDouble(Object? value) => (value as num? ?? 0).toDouble();
 
 List<Map<String, dynamic>> asJsonList(Object? value) =>
     ((value as List<dynamic>?) ?? const []).cast<Map<String, dynamic>>();
+
+/// Page size the app asks paginated endpoints for. The backend allows up to
+/// 1000.
+const int pageLimit = 30;
+
+/// Query parameters for one page of a paginated endpoint.
+Map<String, String> pageQuery(int page, {int limit = pageLimit}) => {
+  'page': '$page',
+  'limit': '$limit',
+};
+
+/// One page of a paginated endpoint:
+/// `{items, meta: {page, limit, totalPages, totalRecords}}`.
+class Paged<T> {
+  final List<T> items;
+  final int page;
+  final int limit;
+  final int totalPages;
+  final int totalRecords;
+
+  const Paged({
+    required this.items,
+    required this.page,
+    required this.limit,
+    required this.totalPages,
+    required this.totalRecords,
+  });
+
+  /// Whether there are pages after this one.
+  bool get hasMore => page < totalPages;
+
+  factory Paged.fromApi(
+    Object? data,
+    T Function(Map<String, dynamic> json) parseItem,
+  ) {
+    final json = data as Map<String, dynamic>;
+    final meta = json['meta'] as Map<String, dynamic>;
+    return Paged(
+      items: asJsonList(json['items']).map(parseItem).toList(),
+      page: meta['page'] as int,
+      limit: meta['limit'] as int,
+      totalPages: meta['totalPages'] as int,
+      totalRecords: meta['totalRecords'] as int,
+    );
+  }
+}

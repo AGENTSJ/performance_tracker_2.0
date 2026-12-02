@@ -7,14 +7,18 @@ import 'package:performance_tracker/core/models/food.model.dart';
 class FoodRepository {
   final _api = locator<ApiClient>();
 
-  /// Active foods, or those whose name matches [search].
-  Future<List<Food>> getFoods({String? search}) async {
+  /// A page of active foods by name, or of those whose name matches [search]
+  /// (best match first).
+  Future<Paged<Food>> getFoods({String? search, int page = 1}) async {
     final query = search?.trim();
     final data = await _api.get(
       '/nutrition/foods',
-      query: {'search': (query == null || query.isEmpty) ? null : query},
+      query: {
+        'search': (query == null || query.isEmpty) ? null : query,
+        ...pageQuery(page),
+      },
     );
-    return asJsonList(data).map(Food.fromApi).toList();
+    return Paged.fromApi(data, Food.fromApi);
   }
 
   Future<Food> getFood(int id) async {

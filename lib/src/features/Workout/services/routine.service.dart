@@ -1,4 +1,5 @@
 import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/repositories/routine.repository.dart';
@@ -77,15 +78,10 @@ class RoutineService {
   Future<Routine> getDayRoutine(DateTime date) =>
       _routineRepo.getSession(date, _sessionName(date));
 
-  /// Sessions of the last [days] days, newest first.
-  Future<List<Routine>> getAllAutoRoutines({int days = 30}) {
-    final today = DateTime.now();
-    return _routineRepo.getSessions(
-      DateTime(today.year, today.month, today.day - days),
-      today,
-      _sessionName,
-    );
-  }
+  /// A page of past sessions, newest first: all of them, or those in
+  /// [filter].
+  Future<Paged<Routine>> getPastSessions({SessionFilter? filter, int page = 1}) =>
+      _routineRepo.getSessions(_sessionName, filter: filter, page: page);
 
   /// Adds [workoutIds] to [date]'s session (creating it) and returns it.
   Future<Routine> addWorkoutsToDay(DateTime date, List<int> workoutIds) {

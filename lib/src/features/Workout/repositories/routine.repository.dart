@@ -159,24 +159,24 @@ class RoutineRepository {
     return Routine.fromSessionApi(data as Map<String, dynamic>, name);
   }
 
-  /// Stored sessions from [from] to [to] (at most 366 days), newest first.
-  Future<List<Routine>> getSessions(
-    DateTime from,
-    DateTime to,
-    String Function(DateTime date) nameOf,
-  ) async {
+  /// A page of stored sessions, newest first: all of them, or those in
+  /// [filter].
+  Future<Paged<Routine>> getSessions(
+    String Function(DateTime date) nameOf, {
+    SessionFilter? filter,
+    int page = 1,
+  }) async {
     final data = await _api.get(
       '/sessions',
-      query: {'from': apiDate(from), 'to': apiDate(to)},
+      query: {...?filter?.toQuery(), ...pageQuery(page)},
     );
-    return asJsonList(data)
-        .map(
-          (s) => Routine.fromSessionApi(
-            s,
-            nameOf(parseApiDate(s['dateKey'] as String)),
-          ),
-        )
-        .toList();
+    return Paged.fromApi(
+      data,
+      (s) => Routine.fromSessionApi(
+        s,
+        nameOf(parseApiDate(s['dateKey'] as String)),
+      ),
+    );
   }
 
   /// Appends [workoutIds] to [date]'s session, creating it if needed.

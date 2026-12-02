@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/features/Workout/widgets/sessionFilterDialog.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/routine.service.dart';
@@ -17,32 +19,108 @@ class RoutinesPage extends StatefulWidget {
 
 class RoutinesPageState extends State<RoutinesPage> {
   var routineService = locator<RoutineService>();
+
+  /// Past sessions loaded so far (pages 1 to [sessionsPage]), newest first.
   List<Routine> routines = [];
   List<Routine> customRoutines = [];
-  List<Routine> sortedRoutines = [];
   bool isLoaded = false;
   Object? loadError;
+
+  /// Narrows the past sessions; null shows all of them.
+  SessionFilter? sessionFilter;
+  int sessionsPage = 1;
+  bool hasMoreSessions = false;
+
+  /// True while the session list is reloading for a new filter or loading
+  /// its next page.
+  bool loadingSessions = false;
+
+  /// Bumped whenever the session list starts over (refresh or new filter), so
+  /// a page that arrives late for the old list is dropped.
+  int _sessionsLoadId = 0;
+
   @override
   void initState() {
     setRoutineUi();
     super.initState();
   }
 
-  /// Loads custom routines and the sessions of the last 30 days.
+  /// Loads custom routines and the first page of past sessions.
   Future<void> setRoutineUi() async {
+    final loadId = ++_sessionsLoadId;
     try {
-      final results = await Future.wait([
-        routineService.getAllAutoRoutines(),
+      final results = await Future.wait<Object>([
+        routineService.getPastSessions(filter: sessionFilter),
         routineService.getAllCustomRoutines(refresh: true),
       ]);
-      routines = results[0]
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      customRoutines = results[1];
+      if (loadId != _sessionsLoadId) return;
+      final sessions = results[0] as Paged<Routine>;
+      routines = sessions.items;
+      sessionsPage = sessions.page;
+      hasMoreSessions = sessions.hasMore;
+      customRoutines = results[1] as List<Routine>;
       loadError = null;
     } catch (e) {
+      if (loadId != _sessionsLoadId) return;
       loadError = e;
     }
+    loadingSessions = false;
     isLoaded = true;
+    refreshState();
+  }
+
+  /// Shows the filter popup and reloads the past sessions with the choice.
+  Future<void> handleFilterSessions() async {
+    final picked = await showSessionFilterDialog(
+      context,
+      initial: sessionFilter,
+    );
+    if (picked == null) return;
+    await applySessionFilter(picked);
+  }
+
+  /// Restarts the past sessions list from page 1 with [filter] (null for all).
+  Future<void> applySessionFilter(SessionFilter? filter) async {
+    final loadId = ++_sessionsLoadId;
+    setState(() {
+      sessionFilter = filter;
+      loadingSessions = true;
+    });
+    try {
+      final first = await routineService.getPastSessions(filter: filter);
+      if (loadId != _sessionsLoadId) return;
+      routines = first.items;
+      sessionsPage = first.page;
+      hasMoreSessions = first.hasMore;
+    } catch (e) {
+      if (loadId != _sessionsLoadId) return;
+      routines = [];
+      hasMoreSessions = false;
+      showErrorToast(e);
+    }
+    loadingSessions = false;
+    refreshState();
+  }
+
+  /// Appends the next page of past sessions.
+  Future<void> loadMoreSessions() async {
+    if (loadingSessions || !hasMoreSessions) return;
+    final loadId = _sessionsLoadId;
+    setState(() => loadingSessions = true);
+    try {
+      final next = await routineService.getPastSessions(
+        filter: sessionFilter,
+        page: sessionsPage + 1,
+      );
+      if (loadId != _sessionsLoadId) return;
+      routines.addAll(next.items);
+      sessionsPage = next.page;
+      hasMoreSessions = next.hasMore;
+    } catch (e) {
+      if (loadId != _sessionsLoadId) return;
+      showErrorToast(e);
+    }
+    loadingSessions = false;
     refreshState();
   }
 
@@ -207,9 +285,30 @@ class RoutinesPageState extends State<RoutinesPage> {
                       fontSize: 16.sp,
                     ),
                   ),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: handleFilterSessions,
+                    tooltip: 'Filter',
+                    icon: Icon(
+                      Icons.filter_list,
+                      size: 22.sp,
+                      color: sessionFilter == null ? TEXT_SECONDARY : PRIMARY,
+                    ),
+                  ),
                 ],
               ),
-              SizedBox(height: 20.h),
+              if (sessionFilter != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InputChip(
+                    label: Text(sessionFilterLabel(sessionFilter!)),
+                    onPressed: handleFilterSessions,
+                    onDeleted: () => applySessionFilter(null),
+                    backgroundColor: SURFACE2,
+                    side: BorderSide(color: PRIMARY),
+                  ),
+                ),
+              SizedBox(height: 12.h),
               Container(
                 decoration: BoxDecoration(
                   color: SURFACE2,
@@ -259,14 +358,37 @@ class RoutinesPageState extends State<RoutinesPage> {
                   ],
                 ),
               ),
-              if (routines.isEmpty)
+              if (loadingSessions)
+                Padding(
+                  padding: EdgeInsets.all(16.r),
+                  child: SizedBox(
+                    width: 22.w,
+                    height: 22.w,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: PRIMARY,
+                    ),
+                  ),
+                )
+              else if (hasMoreSessions)
+                Padding(
+                  padding: EdgeInsets.only(top: 8.h),
+                  child: TextButton(
+                    onPressed: loadMoreSessions,
+                    child: Text("Load more"),
+                  ),
+                )
+              else if (routines.isEmpty)
                 Padding(
                   padding: EdgeInsets.all(20.r),
                   child: Text(
-                    "No workouts in the last 30 days",
+                    sessionFilter == null
+                        ? "No workouts yet"
+                        : "No workouts in ${sessionFilterLabel(sessionFilter!)}",
                     style: TextStyle(color: TEXT_TERTIARY),
                   ),
                 ),
+              SizedBox(height: 70.h), // keeps "Load more" clear of the add button
             ],
           ),
         ),

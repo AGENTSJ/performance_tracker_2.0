@@ -75,6 +75,24 @@ class Routine {
   };
 }
 
+/// Narrows past sessions to a year, a month of that year, or one date. A
+/// [day] needs a [month].
+class SessionFilter {
+  final int year;
+  final int? month;
+  final int? day;
+
+  const SessionFilter({required this.year, this.month, this.day})
+    : assert(day == null || month != null);
+
+  /// Query parameters for `GET /sessions`.
+  Map<String, String> toQuery() => {
+    'year': '$year',
+    if (month != null) 'month': '$month',
+    if (day != null) 'day': '$day',
+  };
+}
+
 /// A workout from the catalog: an app default ([userId] null, read-only) or
 /// one of the user's custom workouts. [sets] are the user's sets of it,
 /// loaded separately from `/sets`.

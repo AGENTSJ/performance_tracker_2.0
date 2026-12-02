@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -18,10 +20,18 @@ class FoodManagementPage extends StatefulWidget {
 class _FoodManagementPageState extends State<FoodManagementPage> {
   final foodService = locator<FoodService>();
   final searchController = TextEditingController();
-  List<Food> _allFoods = [];
+  /// The first page of foods matching [_query]; the backend does the search.
+  List<Food> _foods = [];
+
+  /// How many foods match [_query] in all, shown when it's more than [_foods].
+  int _totalFoods = 0;
   String _query = '';
   bool _loading = true;
   Object? _error;
+  Timer? _searchDebounce;
+
+  /// Bumped on every load so a slow, older response can't replace a newer one.
+  int _loadId = 0;
 
   @override
   void initState() {
@@ -30,6 +40,7 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
   }
 
   Future<void> _loadFoods({bool silent = false}) async {
+    final loadId = ++_loadId;
     if (!silent) {
       setState(() {
         _loading = true;
@@ -37,9 +48,13 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
       });
     }
     try {
-      _allFoods = await foodService.getAllFoods();
+      final page = await foodService.listFoods(search: _query);
+      if (loadId != _loadId) return;
+      _foods = page.items;
+      _totalFoods = page.totalRecords;
       _error = null;
     } catch (e) {
+      if (loadId != _loadId) return;
       if (silent) {
         showErrorToast(e);
       } else {
@@ -50,18 +65,21 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
     setState(() => _loading = false);
   }
 
-  @override
-  void dispose() {
-    searchController.dispose();
-    super.dispose();
+  /// Searches on the backend once the user stops typing for a moment.
+  void _onSearchChanged(String value) {
+    _query = value.trim();
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 300),
+      () => _loadFoods(silent: true),
+    );
   }
 
-  List<Food> get _visibleFoods {
-    if (_query.isEmpty) return _allFoods;
-    final q = _query.toLowerCase();
-    return _allFoods
-        .where((food) => food.name.toLowerCase().contains(q))
-        .toList();
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _confirmDelete(Food food) async {
@@ -102,12 +120,14 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
     );
     if (removed != true || !mounted) return;
     Fluttertoast.showToast(msg: '"${food.name}" removed');
-    setState(() => _allFoods.remove(food));
+    setState(() {
+      if (_foods.remove(food)) _totalFoods--;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final foods = _visibleFoods;
+    final foods = _foods;
     return Scaffold(
       backgroundColor: BACKGROUND,
       appBar: AppBar(
@@ -122,7 +142,7 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
           children: [
             TextField(
               controller: searchController,
-              onChanged: (value) => setState(() => _query = value),
+              onChanged: _onSearchChanged,
               decoration: InputDecoration(
                 hintText: 'Search foods',
                 prefixIcon: Icon(Icons.search, color: TEXT_SECONDARY),
@@ -146,7 +166,9 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                '${foods.length} ${foods.length == 1 ? 'food' : 'foods'}',
+                _totalFoods > foods.length
+                    ? 'Showing ${foods.length} of $_totalFoods foods'
+                    : '${foods.length} ${foods.length == 1 ? 'food' : 'foods'}',
                 style: TextStyle(color: TEXT_SECONDARY, fontSize: 12.sp),
               ),
             ),

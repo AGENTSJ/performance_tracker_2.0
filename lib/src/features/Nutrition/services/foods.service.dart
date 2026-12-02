@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
 import 'package:performance_tracker/core/repositories/day.repository.dart';
 import 'package:performance_tracker/src/features/Nutrition/repositories/food.repository.dart';
@@ -42,13 +43,15 @@ class FoodService {
   // Cancel handle for the in-flight generation (one at a time).
   CancelToken? _genCancelToken;
 
-  /// Catalog foods whose name matches [key] (all foods when blank).
-  Future<List<Food>> searchFood(String key) {
-    return _foodRepo.getFoods(search: key);
+  /// The first [pageLimit] catalog foods matching [key] (by name when blank).
+  Future<List<Food>> searchFood(String key) async {
+    return (await _foodRepo.getFoods(search: key)).items;
   }
 
-  Future<List<Food>> getAllFoods() {
-    return _foodRepo.getFoods();
+  /// The first [pageLimit] catalog foods matching [search], with the total
+  /// number of matches.
+  Future<Paged<Food>> listFoods({String search = ''}) {
+    return _foodRepo.getFoods(search: search);
   }
 
   /// Foods eaten in [meal] over the 5 days before [day], each with the amount
