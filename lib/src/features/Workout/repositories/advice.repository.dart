@@ -1,31 +1,28 @@
-import 'package:hive_flutter/hive_flutter.dart';
-import 'package:performance_tracker/db.dart';
+import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/src/features/Workout/models/advice.model.dart';
 
+/// Coaching advices: `/advices`.
 class AdviceRepository {
-  final _adviceBox = Hive.box<AdviceSet>(Collections.advices.value);
+  final _api = locator<ApiClient>();
 
-  List<AdviceSet> getAllAdvices() {
-    return _adviceBox.values.toList();
+  /// All of the user's advices, newest first.
+  Future<List<Advice>> getAllAdvices() async {
+    final data = await _api.get('/advices');
+    return asJsonList(data).map(Advice.fromApi).toList();
   }
 
-  AdviceSet? getAdvice(dynamic key) {
-    return _adviceBox.get(key);
+  Future<Advice> addAdvice(Advice advice) async {
+    final data = await _api.post('/advices', advice.toCreateRequest());
+    return Advice.fromApi(data as Map<String, dynamic>);
   }
 
-  Future<int> addAdvice(AdviceSet advice) async {
-    return await _adviceBox.add(advice);
+  Future<Advice> updateStatus(int id, AdviceStatus status) async {
+    final data = await _api.put('/advices/$id/status', {'status': status.name});
+    return Advice.fromApi(data as Map<String, dynamic>);
   }
 
-  Future<void> updateAdvice(dynamic key, AdviceSet advice) async {
-    await _adviceBox.put(key, advice);
-  }
-
-  Future<void> deleteAdvice(dynamic key) async {
-    await _adviceBox.delete(key);
-  }
-  Future<void> clearAllAdviceSet() async
-  {
-    await _adviceBox.clear();
+  Future<void> deleteAdvice(int id) async {
+    await _api.delete('/advices/$id');
   }
 }

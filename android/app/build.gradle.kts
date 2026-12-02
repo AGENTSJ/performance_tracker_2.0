@@ -6,8 +6,9 @@ plugins {
 }
 
 android {
-    namespace = "com.example.performance_tracker"
-    compileSdk = flutter.compileSdkVersion
+    namespace = "com.agentsj.performancetracker"
+    // 36: auth0_flutter v3 (androidx.browser 1.10) needs it; needs AGP 8.9.1+.
+    compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -20,14 +21,22 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.performance_tracker"
+        applicationId = "com.agentsj.performancetracker"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdkVersion(31)  
+        minSdkVersion(31)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        // Auth0 login redirect (auth0_flutter). Must match AUTH0_DOMAIN and
+        // AUTH0_SCHEME in lib/core/auth/auth0.config.dart. The callback URL
+        // registered in the Auth0 application is
+        // <scheme>://<domain>/android/<applicationId>/callback.
+        manifestPlaceholders += mapOf(
+            "auth0Domain" to "dev-viu4nlvs6ldrae3n.us.auth0.com",
+            "auth0Scheme" to "com.agentsj.performancetracker",
+        )
     }
 
     buildTypes {

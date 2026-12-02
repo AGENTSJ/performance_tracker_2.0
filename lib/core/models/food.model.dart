@@ -1,36 +1,71 @@
 import 'package:hive/hive.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 
 part 'generated/food.model.g.dart';
 
-@HiveType(typeId: 0)
-class Food {
-  @HiveField(0)
+/// A named portion of a food, e.g. "1 cup" = 240 g. Every backend food has a
+/// "grams" serving (1 g), which the app logs with.
+class FoodServing {
+  static const gramsName = 'grams';
+
+  /// Backend id; 0 for a serving not saved yet (e.g. from AI generation).
+  final int id;
   final String name;
+  final double inGrams;
 
-  @HiveField(1)
+  const FoodServing({required this.id, required this.name, required this.inGrams});
+
+  factory FoodServing.fromApi(Map<String, dynamic> json) => FoodServing(
+    id: json['id'] as int,
+    name: json['servingsName'] as String,
+    inGrams: toDouble(json['inGrams']),
+  );
+}
+
+/// A food, either from the catalog or as logged in a meal.
+///
+/// [macros] and [micros] are for [quantity] (grams) of the food: a catalog
+/// food is 100 g; a logged food is the amount eaten, so its macros are what
+/// was eaten.
+class Food {
+  /// Catalog id; null for a food not saved yet.
+  final int? id;
+
+  /// Owner; null for an app default food.
+  final int? userId;
+  final String name;
   final MacroNutrients macros;
-
-  @HiveField(2)
   final MicroNutrients micros;
-
-  @HiveField(3)
   final MeasuredUnit quantity;
-  
-  @HiveField(4)
   final String? imageUrl;
+  final List<FoodServing> servings;
 
-  @HiveField(5)
-  final List<MeasuredUnit> servings;
-  
+  /// Id of the logged-food entry when this food is part of a meal.
+  int? loggedFoodId;
+
   Food({
+    this.id,
+    this.userId,
     required this.name,
     required this.macros,
     required this.micros,
     required this.quantity,
     this.imageUrl,
     required this.servings,
+    this.loggedFoodId,
   });
 
+  /// True for an app default food, which users can't delete.
+  bool get isDefault => id != null && userId == null;
+
+  /// The 1 g serving the app logs with.
+  int? get gramsServingId => servings
+      .where((s) => s.name == FoodServing.gramsName)
+      .map((s) => s.id)
+      .firstOrNull;
+
+  /// A copy with its own macros, micros and quantity, not tied to any logged
+  /// entry (so it can be logged again).
   Food clone({
     String? name,
     MacroNutrients? macros,
@@ -38,36 +73,117 @@ class Food {
     MeasuredUnit? quantity,
   }) {
     return Food(
+      id: id,
+      userId: userId,
       name: name ?? this.name,
       macros: macros ?? this.macros.clone(),
       micros: micros ?? this.micros.clone(),
       quantity: quantity ?? this.quantity.clone(),
-      imageUrl: imageUrl ,
-      servings: this.servings
+      imageUrl: imageUrl,
+      servings: servings,
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'name': name,
-    'macros': macros.toJson(),
-    'micros': micros.toJson(),
-    'quantity': quantity.toJson(),
-    'imageUrl': imageUrl,
-    'servings': servings.map((serving) => serving.toJson()).toList(),
-  };
+  /// A catalog food from the API. Nutrients there are per 100 g.
+  factory Food.fromApi(Map<String, dynamic> json) =>
+      _fromApi(json, grams: 100);
 
-  factory Food.fromJson(Map<String, dynamic> json) => Food(
-    name: json['name'] as String,
-    macros: MacroNutrients.fromJson(json['macros'] as Map<String, dynamic>),
-    micros: MicroNutrients.fromJson(json['micros'] as Map<String, dynamic>),
-    quantity: MeasuredUnit.fromJson(json['quantity'] as Map<String, dynamic>),
-    imageUrl: json['imageUrl'] as String?,
-    servings: (json['servings'] as List<dynamic>)
-        .map((servingJson) => MeasuredUnit.fromJson(servingJson as Map<String, dynamic>))
-        .toList(),
-  );
+  /// A logged food from the API: `{id, quantity, serving, food}`. Its
+  /// nutrients are scaled to the grams eaten.
+  factory Food.fromLoggedApi(Map<String, dynamic> json) {
+    final serving = FoodServing.fromApi(json['serving'] as Map<String, dynamic>);
+    final grams = toDouble(json['quantity']) * serving.inGrams;
+    return _fromApi(json['food'] as Map<String, dynamic>, grams: grams)
+      ..loggedFoodId = json['id'] as int;
+  }
+
+  /// A meal suggestion from the API: `{food, lastServing, lastQuantity}`.
+  /// Its amount is what was logged last time in that meal, or 100 g when it
+  /// comes from the catalog (lastServing and lastQuantity null).
+  factory Food.fromSuggestionApi(Map<String, dynamic> json) {
+    final lastServing = json['lastServing'] as Map<String, dynamic>?;
+    final lastQuantity = json['lastQuantity'];
+    var grams = 100.0;
+    if (lastServing != null && lastQuantity != null) {
+      grams = toDouble(lastQuantity) * FoodServing.fromApi(lastServing).inGrams;
+    }
+    return _fromApi(json['food'] as Map<String, dynamic>, grams: grams);
+  }
+
+  static Food _fromApi(Map<String, dynamic> json, {required double grams}) {
+    final factor = grams / 100;
+    final macroValues = {
+      for (final m in asJsonList(json['macros']))
+        m['nutrient'] as String: toDouble(m['value']) * factor,
+    };
+    final micros = MicroNutrients.fromCodes({
+      for (final m in asJsonList(json['micros']))
+        m['nutrient'] as String: MeasuredUnit(
+          value: toDouble(m['value']) * factor,
+          unit: m['unit'] as String,
+        ),
+    });
+    return Food(
+      id: json['id'] as int,
+      userId: json['userId'] as int?,
+      name: json['name'] as String,
+      imageUrl: json['imageUrl'] as String?,
+      macros: MacroNutrients(
+        macroValues['protein'] ?? 0,
+        macroValues['carbohydrate'] ?? 0,
+        macroValues['fat'] ?? 0,
+        macroValues['fiber'] ?? 0,
+        0,
+      ),
+      micros: micros,
+      quantity: MeasuredUnit(value: grams, unit: 'g'),
+      servings: asJsonList(json['servings']).map(FoodServing.fromApi).toList(),
+    );
+  }
+
+  /// Body for `POST /nutrition/foods`: nutrients normalised to 100 g, micros
+  /// in the unit the backend requires for each.
+  Map<String, dynamic> toCreateRequest() {
+    final grams = quantity.value > 0 ? quantity.value : 100;
+    final factor = 100 / grams;
+    double round(double v) => double.parse((v * factor).toStringAsFixed(4));
+    return {
+      'name': name.trim(),
+      'imageUrl': imageUrl,
+      'servings': [
+        for (final s in servings)
+          if (s.name.trim().isNotEmpty &&
+              s.name.trim().toLowerCase() != FoodServing.gramsName &&
+              s.inGrams > 0)
+            {'servingsName': s.name.trim(), 'inGrams': s.inGrams},
+      ],
+      'macros': [
+        {'nutrient': 'protein', 'value': round(macros.protein.clampMin)},
+        {'nutrient': 'carbohydrate', 'value': round(macros.carbohydrate.clampMin)},
+        {'nutrient': 'fat', 'value': round(macros.fat.clampMin)},
+        {'nutrient': 'fiber', 'value': round(macros.fiber.clampMin)},
+      ],
+      'micros': [
+        for (final e in micros.byCode.entries)
+          if (e.value != null)
+            if (MeasuredUnit.convert(e.value!, MicroNutrients.unitOf[e.key]!)
+                case final value?)
+              {
+                'nutrient': e.key,
+                'unit': MicroNutrients.unitOf[e.key],
+                'value': round(value.clampMin),
+              },
+      ],
+    };
+  }
 }
 
+extension on double {
+  /// NaN and negatives (which the backend rejects) become 0.
+  double get clampMin => isNaN || this < 0 ? 0 : this;
+}
+
+/// Stored locally inside AI diet comments, so it keeps its Hive adapter.
 @HiveType(typeId: 1)
 class MacroNutrients {
   @HiveField(0)
@@ -114,100 +230,45 @@ class MacroNutrients {
   };
 
   factory MacroNutrients.fromJson(Map<String, dynamic> json) => MacroNutrients(
-    json['protein'] as double,
-    json['carbohydrate'] as double,
-    json['fat'] as double,
-    json['fiber'] as double,
-    json['calories'] as double,
+    toDouble(json['protein']),
+    toDouble(json['carbohydrate']),
+    toDouble(json['fat']),
+    toDouble(json['fiber']),
+    toDouble(json['calories']),
   );
 }
 
-@HiveType(typeId: 2)
 class MicroNutrients {
-  @HiveField(0)
   MeasuredUnit? vitaminA;
-
-  @HiveField(1)
   MeasuredUnit? vitaminC;
-
-  @HiveField(2)
   MeasuredUnit? vitaminD;
-
-  @HiveField(3)
   MeasuredUnit? vitaminE;
-
-  @HiveField(4)
   MeasuredUnit? vitaminK;
-
-  @HiveField(5)
   MeasuredUnit? thiamin; // Vitamin B1
-
-  @HiveField(6)
   MeasuredUnit? riboflavin; // Vitamin B2
-
-  @HiveField(7)
   MeasuredUnit? niacin; // Vitamin B3
-
-  @HiveField(8)
   MeasuredUnit? vitaminB6;
-
-  @HiveField(9)
   MeasuredUnit? folate; // Vitamin B9
-
-  @HiveField(10)
   MeasuredUnit? vitaminB12;
-
-  @HiveField(11)
   MeasuredUnit? pantothenicAcid; // Vitamin B5
-
-  @HiveField(12)
   MeasuredUnit? biotin; // Vitamin B7
-
-  @HiveField(13)
   MeasuredUnit? calcium;
-
-  @HiveField(14)
   MeasuredUnit? iron;
-
-  @HiveField(15)
   MeasuredUnit? magnesium;
-
-  @HiveField(16)
   MeasuredUnit? phosphorus;
-
-  @HiveField(17)
   MeasuredUnit? potassium;
-
-  @HiveField(18)
   MeasuredUnit? sodium;
-
-  @HiveField(19)
   MeasuredUnit? zinc;
-
-  @HiveField(20)
   MeasuredUnit? copper;
-
-  @HiveField(21)
   MeasuredUnit? manganese;
-
-  @HiveField(22)
   MeasuredUnit? selenium;
-
-  @HiveField(23)
   MeasuredUnit? iodine;
-
-  @HiveField(24)
   MeasuredUnit? chromium;
-
-  @HiveField(25)
   MeasuredUnit? molybdenum;
-
-  @HiveField(26)
   MeasuredUnit? fluoride;
-
-  @HiveField(27)
   MeasuredUnit? chloride;
 
+  /// Display name -> value.
   late Map<String, MeasuredUnit?> microMap;
 
   MicroNutrients({
@@ -270,156 +331,123 @@ class MicroNutrients {
          'Chloride': chloride,
        };
 
+  /// Builds micros from backend nutrient codes (`vitaminA`, `iron`, ...).
+  factory MicroNutrients.fromCodes(Map<String, MeasuredUnit?> byCode) =>
+      MicroNutrients(
+        vitaminA: byCode['vitaminA'],
+        vitaminC: byCode['vitaminC'],
+        vitaminD: byCode['vitaminD'],
+        vitaminE: byCode['vitaminE'],
+        vitaminK: byCode['vitaminK'],
+        thiamin: byCode['thiamin'],
+        riboflavin: byCode['riboflavin'],
+        niacin: byCode['niacin'],
+        vitaminB6: byCode['vitaminB6'],
+        folate: byCode['folate'],
+        vitaminB12: byCode['vitaminB12'],
+        pantothenicAcid: byCode['pantothenicAcid'],
+        biotin: byCode['biotin'],
+        calcium: byCode['calcium'],
+        iron: byCode['iron'],
+        magnesium: byCode['magnesium'],
+        phosphorus: byCode['phosphorus'],
+        potassium: byCode['potassium'],
+        sodium: byCode['sodium'],
+        zinc: byCode['zinc'],
+        copper: byCode['copper'],
+        manganese: byCode['manganese'],
+        selenium: byCode['selenium'],
+        iodine: byCode['iodine'],
+        chromium: byCode['chromium'],
+        molybdenum: byCode['molybdenum'],
+        fluoride: byCode['fluoride'],
+        chloride: byCode['chloride'],
+      );
+
+  /// Backend nutrient code -> value.
+  Map<String, MeasuredUnit?> get byCode => {
+    'vitaminA': vitaminA,
+    'vitaminC': vitaminC,
+    'vitaminD': vitaminD,
+    'vitaminE': vitaminE,
+    'vitaminK': vitaminK,
+    'thiamin': thiamin,
+    'riboflavin': riboflavin,
+    'niacin': niacin,
+    'vitaminB6': vitaminB6,
+    'folate': folate,
+    'vitaminB12': vitaminB12,
+    'pantothenicAcid': pantothenicAcid,
+    'biotin': biotin,
+    'calcium': calcium,
+    'iron': iron,
+    'magnesium': magnesium,
+    'phosphorus': phosphorus,
+    'potassium': potassium,
+    'sodium': sodium,
+    'zinc': zinc,
+    'copper': copper,
+    'manganese': manganese,
+    'selenium': selenium,
+    'iodine': iodine,
+    'chromium': chromium,
+    'molybdenum': molybdenum,
+    'fluoride': fluoride,
+    'chloride': chloride,
+  };
+
+  /// The unit the backend stores each micro in (same as [microRDA]).
+  static const Map<String, String> unitOf = {
+    'vitaminA': 'mcg',
+    'vitaminC': 'mg',
+    'vitaminD': 'mcg',
+    'vitaminE': 'mg',
+    'vitaminK': 'mcg',
+    'thiamin': 'mg',
+    'riboflavin': 'mg',
+    'niacin': 'mg',
+    'vitaminB6': 'mg',
+    'folate': 'mcg',
+    'vitaminB12': 'mcg',
+    'pantothenicAcid': 'mg',
+    'biotin': 'mcg',
+    'calcium': 'mg',
+    'iron': 'mg',
+    'magnesium': 'mg',
+    'phosphorus': 'mg',
+    'potassium': 'mg',
+    'sodium': 'mg',
+    'zinc': 'mg',
+    'copper': 'mg',
+    'manganese': 'mg',
+    'selenium': 'mcg',
+    'iodine': 'mcg',
+    'chromium': 'mcg',
+    'molybdenum': 'mcg',
+    'fluoride': 'mcg',
+    'chloride': 'mg',
+  };
+
   MicroNutrients clone() {
-    return MicroNutrients(
-      vitaminA: vitaminA,
-      vitaminC: vitaminC,
-      vitaminD: vitaminD,
-      vitaminE: vitaminE,
-      vitaminK: vitaminK,
-      thiamin: thiamin,
-      riboflavin: riboflavin,
-      niacin: niacin,
-      vitaminB6: vitaminB6,
-      folate: folate,
-      vitaminB12: vitaminB12,
-      pantothenicAcid: pantothenicAcid,
-      biotin: biotin,
-      calcium: calcium,
-      iron: iron,
-      magnesium: magnesium,
-      phosphorus: phosphorus,
-      potassium: potassium,
-      sodium: sodium,
-      zinc: zinc,
-      copper: copper,
-      manganese: manganese,
-      selenium: selenium,
-      iodine: iodine,
-      chromium: chromium,
-      molybdenum: molybdenum,
-      fluoride: fluoride,
-      chloride: chloride,
+    return MicroNutrients.fromCodes(
+      byCode.map((code, value) => MapEntry(code, value?.clone())),
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'vitaminA': vitaminA?.toJson(),
-    'vitaminC': vitaminC?.toJson(),
-    'vitaminD': vitaminD?.toJson(),
-    'vitaminE': vitaminE?.toJson(),
-    'vitaminK': vitaminK?.toJson(),
-    'thiamin': thiamin?.toJson(),
-    'riboflavin': riboflavin?.toJson(),
-    'niacin': niacin?.toJson(),
-    'vitaminB6': vitaminB6?.toJson(),
-    'folate': folate?.toJson(),
-    'vitaminB12': vitaminB12?.toJson(),
-    'pantothenicAcid': pantothenicAcid?.toJson(),
-    'biotin': biotin?.toJson(),
-    'calcium': calcium?.toJson(),
-    'iron': iron?.toJson(),
-    'magnesium': magnesium?.toJson(),
-    'phosphorus': phosphorus?.toJson(),
-    'potassium': potassium?.toJson(),
-    'sodium': sodium?.toJson(),
-    'zinc': zinc?.toJson(),
-    'copper': copper?.toJson(),
-    'manganese': manganese?.toJson(),
-    'selenium': selenium?.toJson(),
-    'iodine': iodine?.toJson(),
-    'chromium': chromium?.toJson(),
-    'molybdenum': molybdenum?.toJson(),
-    'fluoride': fluoride?.toJson(),
-    'chloride': chloride?.toJson(),
-  };
+  Map<String, dynamic> toJson() =>
+      byCode.map((code, value) => MapEntry(code, value?.toJson()));
 
-  factory MicroNutrients.fromJson(Map<String, dynamic> json) => MicroNutrients(
-    vitaminA: json['vitaminA'] != null 
-        ? MeasuredUnit.fromJson(json['vitaminA'] as Map<String, dynamic>)
-        : null,
-    vitaminC: json['vitaminC'] != null 
-        ? MeasuredUnit.fromJson(json['vitaminC'] as Map<String, dynamic>)
-        : null,
-    vitaminD: json['vitaminD'] != null 
-        ? MeasuredUnit.fromJson(json['vitaminD'] as Map<String, dynamic>)
-        : null,
-    vitaminE: json['vitaminE'] != null 
-        ? MeasuredUnit.fromJson(json['vitaminE'] as Map<String, dynamic>)
-        : null,
-    vitaminK: json['vitaminK'] != null 
-        ? MeasuredUnit.fromJson(json['vitaminK'] as Map<String, dynamic>)
-        : null,
-    thiamin: json['thiamin'] != null 
-        ? MeasuredUnit.fromJson(json['thiamin'] as Map<String, dynamic>)
-        : null,
-    riboflavin: json['riboflavin'] != null 
-        ? MeasuredUnit.fromJson(json['riboflavin'] as Map<String, dynamic>)
-        : null,
-    niacin: json['niacin'] != null 
-        ? MeasuredUnit.fromJson(json['niacin'] as Map<String, dynamic>)
-        : null,
-    vitaminB6: json['vitaminB6'] != null 
-        ? MeasuredUnit.fromJson(json['vitaminB6'] as Map<String, dynamic>)
-        : null,
-    folate: json['folate'] != null 
-        ? MeasuredUnit.fromJson(json['folate'] as Map<String, dynamic>)
-        : null,
-    vitaminB12: json['vitaminB12'] != null 
-        ? MeasuredUnit.fromJson(json['vitaminB12'] as Map<String, dynamic>)
-        : null,
-    pantothenicAcid: json['pantothenicAcid'] != null 
-        ? MeasuredUnit.fromJson(json['pantothenicAcid'] as Map<String, dynamic>)
-        : null,
-    biotin: json['biotin'] != null 
-        ? MeasuredUnit.fromJson(json['biotin'] as Map<String, dynamic>)
-        : null,
-    calcium: json['calcium'] != null 
-        ? MeasuredUnit.fromJson(json['calcium'] as Map<String, dynamic>)
-        : null,
-    iron: json['iron'] != null 
-        ? MeasuredUnit.fromJson(json['iron'] as Map<String, dynamic>)
-        : null,
-    magnesium: json['magnesium'] != null 
-        ? MeasuredUnit.fromJson(json['magnesium'] as Map<String, dynamic>)
-        : null,
-    phosphorus: json['phosphorus'] != null 
-        ? MeasuredUnit.fromJson(json['phosphorus'] as Map<String, dynamic>)
-        : null,
-    potassium: json['potassium'] != null 
-        ? MeasuredUnit.fromJson(json['potassium'] as Map<String, dynamic>)
-        : null,
-    sodium: json['sodium'] != null 
-        ? MeasuredUnit.fromJson(json['sodium'] as Map<String, dynamic>)
-        : null,
-    zinc: json['zinc'] != null 
-        ? MeasuredUnit.fromJson(json['zinc'] as Map<String, dynamic>)
-        : null,
-    copper: json['copper'] != null 
-        ? MeasuredUnit.fromJson(json['copper'] as Map<String, dynamic>)
-        : null,
-    manganese: json['manganese'] != null 
-        ? MeasuredUnit.fromJson(json['manganese'] as Map<String, dynamic>)
-        : null,
-    selenium: json['selenium'] != null 
-        ? MeasuredUnit.fromJson(json['selenium'] as Map<String, dynamic>)
-        : null,
-    iodine: json['iodine'] != null 
-        ? MeasuredUnit.fromJson(json['iodine'] as Map<String, dynamic>)
-        : null,
-    chromium: json['chromium'] != null 
-        ? MeasuredUnit.fromJson(json['chromium'] as Map<String, dynamic>)
-        : null,
-    molybdenum: json['molybdenum'] != null 
-        ? MeasuredUnit.fromJson(json['molybdenum'] as Map<String, dynamic>)
-        : null,
-    fluoride: json['fluoride'] != null 
-        ? MeasuredUnit.fromJson(json['fluoride'] as Map<String, dynamic>)
-        : null,
-    chloride: json['chloride'] != null 
-        ? MeasuredUnit.fromJson(json['chloride'] as Map<String, dynamic>)
-        : null,
-  );
+  factory MicroNutrients.fromJson(Map<String, dynamic> json) =>
+      MicroNutrients.fromCodes(
+        json.map(
+          (code, value) => MapEntry(
+            code,
+            value == null
+                ? null
+                : MeasuredUnit.fromJson(value as Map<String, dynamic>),
+          ),
+        ),
+      );
 
   static final Map<String, MeasuredUnit> microRDA = {
     // Vitamins
@@ -454,15 +482,10 @@ class MicroNutrients {
     'Fluoride': MeasuredUnit(value: 4000.0, unit: 'mcg'),
     'Chloride': MeasuredUnit(value: 2300.0, unit: 'mg'),
   };
-  
 }
 
-@HiveType(typeId: 3)
 class MeasuredUnit {
-  @HiveField(0)
   double value;
-
-  @HiveField(1)
   String unit;
 
   MeasuredUnit({required this.value, required this.unit});
@@ -471,14 +494,25 @@ class MeasuredUnit {
     return MeasuredUnit(value: this.value, unit: this.unit);
   }
 
+  /// [m]'s value in [targetUnit] (g, mg or mcg), or null if it can't be
+  /// converted.
+  static double? convert(MeasuredUnit m, String targetUnit) {
+    const toMcg = {'g': 1000000.0, 'mg': 1000.0, 'mcg': 1.0};
+    var unit = m.unit.trim().toLowerCase();
+    if (unit == 'µg' || unit == 'ug' || unit == 'μg') unit = 'mcg';
+    final from = toMcg[unit];
+    final to = toMcg[targetUnit];
+    if (from == null || to == null) return null;
+    return m.value * from / to;
+  }
+
   Map<String, dynamic> toJson() => {
     'value': value,
     'unit': unit,
   };
 
   factory MeasuredUnit.fromJson(Map<String, dynamic> json) => MeasuredUnit(
-    value: json['value'] as double,
+    value: toDouble(json['value']),
     unit: json['unit'] as String,
   );
 }
-

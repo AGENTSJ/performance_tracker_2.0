@@ -11,6 +11,7 @@ import 'package:performance_tracker/core/services/userGoals.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/microNutrientList.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/macroAnalysisWidget.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/macroCommentsWidget.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/microCommentsWidget.dart';
@@ -133,15 +134,16 @@ class _NutritionAnalysisState extends State<NutritionAnalysisPage> {
 
   setTotalConsumed() async {
     this.todaysMacros = new MacroNutrients(0, 0, 0, 0, 0);
-    totalCalLimit = dayService.getMaintenanceCalories(
-      widget.day,
-      await userService.getUserData(),
-    );
+    // Uses the cached user when there is one, so this is normally instant.
+    final cachedUser = userService.cachedUser;
+    if (cachedUser != null) {
+      totalCalLimit = dayService.getMaintenanceCalories(widget.day, cachedUser);
+    }
     for (var micro in MicroNutrients.microRDA.entries) {
       totalConsumed[micro.key] = MeasuredUnit(value: 0, unit: micro.value.unit);
     }
 
-    for (var meal in widget.day.meals!) {
+    for (var meal in widget.day.meals) {
       for (var food in meal.foods) {
         todaysMacros?.protein += food.macros.protein;
         todaysMacros?.fat += food.macros.fat;
@@ -160,5 +162,16 @@ class _NutritionAnalysisState extends State<NutritionAnalysisPage> {
       }
     }
     setState(() {});
+    if (cachedUser == null) {
+      try {
+        final user = await userService.getUserData();
+        if (!mounted) return;
+        setState(() {
+          totalCalLimit = dayService.getMaintenanceCalories(widget.day, user);
+        });
+      } catch (e) {
+        showErrorToast(e);
+      }
+    }
   }
 }

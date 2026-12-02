@@ -3,8 +3,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
+import 'package:performance_tracker/src/features/Workout/widgets/enter_weight_dialog.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/setDetailsRow.component.dart';
 import 'package:performance_tracker/src/features/Workout/pages/workoutDetails.page.dart';
 
@@ -49,11 +52,10 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
   List<WorkSet> get enabledSets =>
       widget.workout.sets.where((set) => set.enabled).toList();
 
-  setSets(bool setsUpdated) async {
-    if (setsUpdated) {
-      var work = await workoutService.getWorkOutById(widget.workout.key);
-      widget.workout.sets = work!.sets;
-    }
+  /// Sets are updated in place by WorkoutService; just redraw and let the
+  /// parent know (its progress chart and PR depend on them).
+  setSets(bool setsUpdated) {
+    widget.onSetUpdated(setsUpdated);
     refreshState();
   }
 
@@ -96,7 +98,7 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
                       TextButton(
                         onPressed: () {
                           showTrack = false;
-                          setSets(true);
+                          setSets(false);
                         },
                         style: !showTrack
                             ? enabledButtonDecor
@@ -112,10 +114,14 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
                   ),
                   TextButton(
                     onPressed: () async {
-                      var weight = await showMaterialNumberInput(context);
+                      var weight = await showEnterWeightDialog(
+                        context,
+                        existingWeights: [
+                          for (final set in widget.workout.sets) set.value,
+                        ],
+                      );
                       if (weight != null) {
-                        handleAddNewSet(weight);
-                        widget.onSetUpdated(true);
+                        await handleAddNewSet(weight);
                       }
                     },
                     style: enabledButtonDecor,
@@ -281,7 +287,7 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
                       children: [
                         ...(showTrack ? enabledSets : widget.workout.sets).map(
                           (set) => SetDetailRowComponent(
-                            key: ObjectKey(set),
+                            key: ValueKey(set.id),
                             set: set,
                             showTrack: showTrack,
                             workout: widget.workout,
@@ -336,10 +342,19 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
     );
   }
 
-  handleAddNewSet(double weight) {
-    var set = WorkSet(value: weight, history: [], pr: 0, enabled: true);
-    widget.workout.sets.add(set);
-    workoutService.updateWorkout(widget.workout);
+  Future<void> handleAddNewSet(double weight) async {
+    if (weight < 0 || weight > 1000) {
+      showErrorToast(
+        ApiException(code: 'LOCAL', message: 'Weight must be 0 to 1000 kg'),
+      );
+      return;
+    }
+    final added = await runWithLoader(
+      context,
+      () => workoutService.addSet(widget.workout, weight),
+    );
+    if (added == null) return;
+    widget.onSetUpdated(true);
     refreshState();
   }
 
@@ -357,56 +372,5 @@ class SetDetailsComponentState extends State<SetDetailsComponent> {
   refreshState() {
     if (!mounted) return;
     setState(() {});
-  }
-
-  Future<double?> showMaterialNumberInput(BuildContext context) async {
-    final controller = TextEditingController();
-    return showDialog<double>(
-      barrierColor: const Color.fromARGB(87, 90, 90, 90),
-      context: context,
-      barrierDismissible: false,
-      builder: (context) {
-        return AlertDialog(
-          backgroundColor: SURFACE2,
-          title: Text('Enter weight in Kg',style: TextStyle(color: TEXT_PRIMARY),),
-          content: TextField(
-            controller: controller,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              hintText: 'e.g. 24',
-              border: OutlineInputBorder(),
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: 12.w,
-                vertical: 10.h,
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              style: ElevatedButton.styleFrom(
-                elevation: 0,
-                shadowColor: Colors.transparent,
-              ),
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                elevation: 0,
-                shadowColor: Colors.transparent,
-              ),
-              onPressed: () {
-                final input = double.tryParse(controller.text);
-                Navigator.of(context).pop(input);
-              },
-              child: Text('OK'),
-            ),
-          ],
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16.r),
-          ),
-        );
-      },
-    );
   }
 }

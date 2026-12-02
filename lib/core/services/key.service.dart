@@ -17,10 +17,10 @@ class KeyService {
     return decrypted;
   }
 
-  addAiApiKey(String keyVal) async {
+  Future<void> addAiApiKey(String keyVal) async {
     var encryptedKey = await _encryptValue(keyVal);
     var key = SecretAppKey(keyName: aiKeyname, keyVal: encryptedKey);
-    this._keyRepo.addKey(key);
+    await this._keyRepo.addKey(key);
   }
 
   removeAiApiKey() {

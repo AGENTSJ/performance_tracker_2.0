@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
@@ -32,8 +33,14 @@ class MacroCommentsWidgetState extends State<MacroCommentsWidget> {
       isCommentGenerating = true;
       showMacroAnalysis = true;
       setState(() {});
-      await commentService.setMacroComments(widget.day!);
-      isCommentGenerating = false;
+      try {
+        await commentService.setMacroComments(widget.day!);
+      } catch (e) {
+        showErrorToast(e);
+      } finally {
+        isCommentGenerating = false;
+      }
+      if (!mounted) return;
     }
 
     setState(() {});

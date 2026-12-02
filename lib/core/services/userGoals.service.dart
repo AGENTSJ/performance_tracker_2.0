@@ -1,21 +1,23 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/core/models/user.model.dart';
 import 'package:performance_tracker/core/models/userGoal.model.dart';
 import 'package:performance_tracker/core/repositories/userGoal.repository.dart';
-import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
+import 'package:performance_tracker/src/features/Dashboard/models/journey.model.dart';
 import 'package:performance_tracker/src/features/Dashboard/repositories/journey.repository.dart';
 
-enum JourneyMode { cut, bulk, maintenance }
+export 'package:performance_tracker/src/features/Dashboard/models/journey.model.dart'
+    show JourneyMode;
 
+/// Goals (stored by the backend) and the calorie maths built on them.
 class UserGoalsService {
 
   var userService = locator<UserService>();
   final _goalRepo = locator<UserGoalRepository>();
-  final _commonService = locator<CommonService>();
   final _journeyRepo = locator<JourneyRepository>();
 
   /// Classifies a user's current goal as a cut, bulk or maintenance.
@@ -72,100 +74,82 @@ class UserGoalsService {
   }
 
   // ---------------------------------------------------------------------------
-  // Goal periods
+  // Goals
   // ---------------------------------------------------------------------------
 
-  /// The active goal. On first launch, when none exists yet, a default one
-  /// starting today is created.
-  UserGoal getActiveGoal() {
-    final active = _goalRepo.getActiveGoal();
-    if (active != null) return active;
-    final goal = UserGoal(
-      startDate: _dateOnly(DateTime.now()),
-      isActive: true,
-      stepGoal: 5000,
-      targetWeight: 71,
-      caloricChangeGoal: 200,
-    );
-    // Hive applies the add in memory right away; the disk write finishes after.
-    _goalRepo.addGoal(goal);
-    return goal;
-  }
+  List<UserGoal>? _goals; // newest first
+  UserGoal? _active;
 
-  /// The goal whose period covers [date], if any.
-  UserGoal? getGoalForDate(DateTime date) {
-    final dateKey = _commonService.getDateKey(date);
-    for (final goal in _goalRepo.getAllGoals()) {
-      final start = _commonService.getDateKey(goal.startDate);
-      final end = goal.endDate == null
-          ? null
-          : _commonService.getDateKey(goal.endDate!);
-      if (start.compareTo(dateKey) <= 0 &&
-          (end == null || dateKey.compareTo(end) <= 0)) {
-        return goal;
-      }
+  /// Fires with the active goal whenever it changes.
+  final ValueNotifier<UserGoal?> activeGoalNotifier = ValueNotifier(null);
+
+  /// The active goal. A user without one gets the recommended goals saved.
+  Future<UserGoal> getActiveGoal({bool refresh = false}) async {
+    if (!refresh && _active != null) return _active!;
+    final active = await _goalRepo.getActiveGoal();
+    if (active != null) {
+      _setActive(active);
+      return active;
     }
-    return null;
+    return resetGoals();
   }
 
-  UserGoal? getGoalById(int id) => _goalRepo.getGoalById(id);
+  /// Every goal, newest first.
+  Future<List<UserGoal>> getAllGoals({bool refresh = false}) async {
+    if (!refresh && _goals != null) return _goals!;
+    _goals = await _goalRepo.getAllGoals();
+    return _goals!;
+  }
 
-  List<UserGoal> getAllGoals() => _goalRepo.getAllGoals();
+  /// The goal in effect on [date]: the latest one created by the end of
+  /// that day, or null if there was none yet.
+  Future<UserGoal?> getGoalForDate(DateTime date) async {
+    return goalForDate(await getAllGoals(), date);
+  }
 
-  /// Replaces all goals with [goals] (backup restore), keeping each goal's
-  /// backed-up id so journeys still point at the right goal.
-  Future<void> restoreGoals(List<UserGoal> goals) async {
-    await _goalRepo.clearAllGoals();
+  /// [getGoalForDate] over an already loaded list (newest first or not).
+  UserGoal? goalForDate(List<UserGoal> goals, DateTime date) {
+    final day = _dateOnly(date);
+    UserGoal? best;
     for (final goal in goals) {
-      final id = goal.backupId;
-      if (id != null) {
-        await _goalRepo.putGoal(id, goal);
-      } else {
-        await _goalRepo.addGoal(goal);
-      }
+      if (goal.startDate.isAfter(day)) continue;
+      if (best == null || goal.createdAt.isAfter(best.createdAt)) best = goal;
     }
+    return best;
   }
 
-  /// Goals can't be changed while a journey is active: the journey is
+  /// Goals can't be changed while a journey is ongoing: the journey is
   /// measured against the goal it started with.
-  bool isGoalLocked() => _journeyRepo.getCurrentJourneyData() != null;
+  Future<bool> isGoalLocked() async =>
+      await _journeyRepo.getActiveJourney() != null;
 
-  /// Saves new goal values. If the active goal started today it is edited in
-  /// place; otherwise it is ended yesterday and a new active goal starts
-  /// today, so periods never overlap and only one goal is active.
-  /// Throws a [StateError] while a journey is active.
+  /// Saves new goal values as the active goal (earlier goals stay as
+  /// history). Throws an ApiException (conflict) while a journey is ongoing.
   Future<UserGoal> saveGoal({
     required int stepGoal,
     required double targetWeight,
     required double caloricChangeGoal,
   }) async {
-    if (isGoalLocked()) {
-      throw StateError('Goals are locked while a journey is active');
-    }
-    final today = _dateOnly(DateTime.now());
-    var goal = getActiveGoal();
-    if (_commonService.getDateKey(goal.startDate) ==
-        _commonService.getDateKey(today)) {
-      goal
-        ..stepGoal = stepGoal
-        ..targetWeight = targetWeight
-        ..caloricChangeGoal = caloricChangeGoal;
-      await _goalRepo.updateGoal(goal);
-    } else {
-      goal
-        ..isActive = false
-        ..endDate = today.subtract(const Duration(days: 1));
-      await _goalRepo.updateGoal(goal);
-      goal = UserGoal(
-        startDate: today,
-        isActive: true,
-        stepGoal: stepGoal,
-        targetWeight: targetWeight,
-        caloricChangeGoal: caloricChangeGoal,
-      );
-      await _goalRepo.addGoal(goal);
-    }
+    final goal = await _goalRepo.addGoal(
+      stepGoal: stepGoal,
+      targetWeight: targetWeight,
+      caloricChangeGoal: caloricChangeGoal,
+    );
+    _goals = null;
+    _setActive(goal);
     return goal;
+  }
+
+  /// Forgets cached goals (on sign-out).
+  void invalidate() {
+    _goals = null;
+    _active = null;
+    activeGoalNotifier.value = null;
+  }
+
+  void _setActive(UserGoal goal) {
+    _active = goal;
+    activeGoalNotifier.value = goal;
   }
 
   DateTime _dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
@@ -194,7 +178,8 @@ class UserGoalsService {
       return ActivityLevel.sedentary;
   }
 
-  /// Saves the recommended goals as the active goal.
+  /// Saves the recommended goals (from the user's height and weight) as the
+  /// active goal.
   Future<UserGoal> resetGoals() async
   {
     var user = await userService.getUserData();

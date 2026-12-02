@@ -9,6 +9,8 @@ import 'package:performance_tracker/core/models/user.model.dart';
 import 'package:performance_tracker/core/models/userGoal.model.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 
 class GoalsWidget extends StatefulWidget {
   final User user;
@@ -27,9 +29,13 @@ class _GoalsWidgetState extends State<GoalsWidget> {
   final userService = locator<UserService>();
   final userGoalService = locator<UserGoalsService>();
   bool formChanged = false;
-  late UserGoal goal;
+  UserGoal? _goal;
+  UserGoal get goal => _goal!;
+
   /// Goals can't change while a journey is active.
-  late bool isLocked;
+  bool isLocked = false;
+  bool _loading = true;
+  Object? _loadError;
 
   final elevatedButtonDecor = ElevatedButton.styleFrom(
     backgroundColor: SURFACE,
@@ -73,9 +79,27 @@ class _GoalsWidgetState extends State<GoalsWidget> {
     targetSteps = TextEditingController();
     caloricLimit = TextEditingController();
     caloricBurn = TextEditingController();
-    goal = userGoalService.getActiveGoal();
-    isLocked = userGoalService.isGoalLocked();
-    updateFormUi(widget.user);
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final results = await Future.wait([
+        userGoalService.getActiveGoal(),
+        userGoalService.isGoalLocked(),
+      ]);
+      _goal = results[0] as UserGoal;
+      isLocked = results[1] as bool;
+      updateFormUi(widget.user);
+    } catch (e) {
+      _loadError = e;
+    }
+    if (!mounted) return;
+    setState(() => _loading = false);
   }
 
   @override
@@ -83,11 +107,21 @@ class _GoalsWidgetState extends State<GoalsWidget> {
     targetWeight.dispose();
     targetSteps.dispose();
     caloricLimit.dispose();
+    caloricBurn.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return SizedBox(height: 200.h, child: const Center(child: LoadingPage()));
+    }
+    if (_loadError != null || _goal == null) {
+      return SizedBox(
+        height: 220.h,
+        child: ErrorRetryView(error: _loadError ?? 'error', onRetry: _load),
+      );
+    }
     return Container(
       decoration: BoxDecoration(
         color: CONT_BACKGROUND,
@@ -210,7 +244,7 @@ class _GoalsWidgetState extends State<GoalsWidget> {
                                   ),
                                   TextSpan(
                                     text:
-                                        '${userGoalService.getDaysToReachWeightTarget(widget.user, goal)} days',
+                                        '${_daysToReach()} days',
                                     style: TextStyle(
                                       fontWeight: FontWeight.w600,
                                     ), // another bold word
@@ -269,44 +303,51 @@ class _GoalsWidgetState extends State<GoalsWidget> {
   }
 
   Future<void> _handleUpdate(BuildContext context) async {
-    if (_formKey.currentState!.validate()) {
-      goal = await userGoalService.saveGoal(
+    if (!_formKey.currentState!.validate()) return;
+    final saved = await runWithLoader(
+      context,
+      () => userGoalService.saveGoal(
         stepGoal: int.tryParse(targetSteps.text) ?? goal.stepGoal,
         targetWeight: double.tryParse(targetWeight.text) ?? goal.targetWeight,
         caloricChangeGoal:
             double.tryParse(caloricBurn.text) ?? goal.caloricChangeGoal,
-      );
-      updateFormUi(widget.user);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Goals updated successfully!'),
-          showCloseIcon: true,
-        ),
-      );
-      this.formChanged = false;
-      setState(() {});
-      if (widget.onUpdate != null) {
-        widget.onUpdate!();
-      }
-    }
+      ),
+      message: 'Saving goals',
+    );
+    if (saved == null || !mounted) return;
+    _goal = saved;
+    _afterSave();
   }
 
   Future<void> _handleRecommended() async {
-    if (_formKey.currentState!.validate()) {
-      goal = await userGoalService.resetGoals();
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Goals updated successfully!'),
-          showCloseIcon: true,
-        ),
-      );
-      setState(() {
-        updateFormUi(widget.user);
-      });
-      if (widget.onUpdate != null) {
-        widget.onUpdate!();
-      }
-    }
+    final saved = await runWithLoader(
+      context,
+      () => userGoalService.resetGoals(),
+      message: 'Saving recommended goals',
+    );
+    if (saved == null || !mounted) return;
+    _goal = saved;
+    _afterSave();
+  }
+
+  void _afterSave() {
+    updateFormUi(widget.user);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Goals updated successfully!'),
+        showCloseIcon: true,
+      ),
+    );
+    setState(() => formChanged = false);
+    widget.onUpdate?.call();
+  }
+
+  /// Days to reach the target weight at the goal's daily calorie change;
+  /// "—" for maintenance (no change to make).
+  String _daysToReach() {
+    if (goal.caloricChangeGoal <= 0) return '—';
+    final days = userGoalService.getDaysToReachWeightTarget(widget.user, goal);
+    return '$days';
   }
 
   /// Maintenance at the goal's step count, before any food (as it was when

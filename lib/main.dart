@@ -3,7 +3,14 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/db.dart';
+import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/config.service.dart';
+import 'package:performance_tracker/core/services/log.service.dart';
+import 'package:performance_tracker/core/services/user.service.data.dart';
+import 'package:performance_tracker/src/features/Dashboard/services/health.service.dart';
+import 'package:performance_tracker/src/features/Onboarding/pages/completeProfile.page.dart';
+import 'package:performance_tracker/src/features/Onboarding/pages/onboarding.page.dart';
+import 'package:performance_tracker/src/features/Onboarding/pages/sessionCheck.page.dart';
 import 'package:performance_tracker/src/features/Coach/pages/coach.page.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/nutrition.home.page.dart';
 import 'package:performance_tracker/src/features/Workout/pages/training.page.dart';
@@ -15,6 +22,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   setUpDependencyInjection();
   await setupHiveDb();
+  // Old AI logs are only noise; drop them without delaying startup.
+  locator<LogService>().pruneOldLogs().ignore();
+  locator<AccountService>().connectApiToAuth();
   var config = locator<ConfigService>();
   await config.setUpTheme();
   runApp(MyApp());
@@ -42,10 +52,30 @@ class MyApp extends StatelessWidget {
                 bodyMedium: TextStyle(color: TEXT_PRIMARY),
               ),
             ),
-            home: MainAppEntry(),
+            home: const AuthGate(),
           );
         }
       ),
+    );
+  }
+}
+
+/// Shows the screen for [AccountService.state]: a session check, login,
+/// profile completion or the app. Signing out (or the server rejecting the
+/// session) goes back to login.
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<AuthState>(
+      valueListenable: locator<AccountService>().state,
+      builder: (context, state, _) => switch (state) {
+        AuthState.checking => const SessionCheckPage(),
+        AuthState.signedOut => const OnboardingPage(),
+        AuthState.needsProfile => const CompleteProfilePage(),
+        AuthState.signedIn => const MainAppEntry(),
+      },
     );
   }
 }
@@ -68,6 +98,10 @@ class _MainAppEntryState extends State<MainAppEntry> {
   @override
   void initState() {
     super.initState();
+    // Warm the user cache and push recent steps from the device; screens
+    // load their own data, so neither blocks the UI.
+    locator<UserService>().getUserData().ignore();
+    locator<HealthService>().syncRecentSteps().ignore();
   }
 
   _handleIndexChange(int index) {

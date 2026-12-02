@@ -12,6 +12,7 @@ import 'package:performance_tracker/src/features/Nutrition/services/foods.servic
 import 'package:performance_tracker/src/features/Nutrition/pages/foodEntry.page.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/foodDescriptionPopUp.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 
 class MealTrackerPage extends StatefulWidget {
   final Meal meal;
@@ -35,21 +36,33 @@ class _MealTrackerState extends State<MealTrackerPage> {
   var showSearchRes = false;
   var showSuggested = true;
 
+  bool loadingSuggestions = true;
+
+  /// Suggested foods being logged right now (they show a spinner).
+  final Set<Food> loggingSuggestions = {};
+
   @override
   void initState() {
     super.initState();
-    foodService.suggestFoods(widget.meal, widget.day).then((suggestions) {
-      suggestedFoods = suggestions;
-      suggestedFoods = suggestedFoods
+    _loadSuggestions();
+  }
+
+  Future<void> _loadSuggestions() async {
+    try {
+      final suggestions = await foodService.suggestFoods(widget.meal, widget.day);
+      suggestedFoods = suggestions
           .where((element) => !_isPresentInSelected(element))
           .toList();
-      setState(() {});
-    });
+    } catch (e) {
+      showErrorToast(e);
+    }
+    loadingSuggestions = false;
+    if (mounted) setState(() {});
   }
 
   bool _isPresentInSelected(Food food) {
     for (var selectedFood in widget.meal.foods) {
-      if (selectedFood.name == food.name) {
+      if (food.id != null ? selectedFood.id == food.id : selectedFood.name == food.name) {
         return true;
       }
     }
@@ -86,9 +99,11 @@ class _MealTrackerState extends State<MealTrackerPage> {
                 },
               ),
               SizedBox(height: 10.h),
-              Align(
-                alignment: Alignment.centerRight,
-                child: Material(
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _personalFoodsChip(),
+                  Material(
                   color: PRIMARY.withValues(alpha: 0.10),
                   borderRadius: BorderRadius.circular(10.r),
                   child: InkWell(
@@ -128,6 +143,7 @@ class _MealTrackerState extends State<MealTrackerPage> {
                     ),
                   ),
                 ),
+                ],
               ),
               if (showSearchRes) ...[
                 // search
@@ -136,7 +152,7 @@ class _MealTrackerState extends State<MealTrackerPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Search results',
+                      personalOnly ? 'Personal foods' : 'Search results',
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         color: TEXT_SECONDARY,
@@ -182,7 +198,10 @@ class _MealTrackerState extends State<MealTrackerPage> {
                         ),
                       ] else if (searchfoods.isEmpty) ...[
                         EmptyResultsWidget(
-                          insideText: "No food with such name was found..",
+                          insideText:
+                              personalOnly && foodNameControl.text.isEmpty
+                              ? "You haven't created any foods yet"
+                              : "No food with such name was found..",
                         ),
                       ] else
                         ...searchfoods.map(
@@ -214,6 +233,11 @@ class _MealTrackerState extends State<MealTrackerPage> {
                   ),
                 ),
               ] else ...[
+                if (loadingSuggestions)
+                  Padding(
+                    padding: EdgeInsets.only(top: 24.h),
+                    child: SpinKitThreeBounce(color: PRIMARY, size: 18.sp),
+                  ),
                 if (suggestedFoods.isNotEmpty)
                   Column(
                     // suggested
@@ -289,7 +313,22 @@ class _MealTrackerState extends State<MealTrackerPage> {
                                           horizontal: 8.0.w,
                                           vertical: 14.h,
                                         ),
-                                        child: Row(children: [Text(food.name)]),
+                                        child: Row(
+                                          children: [
+                                            Expanded(child: Text(food.name)),
+                                            if (loggingSuggestions.contains(food))
+                                              SizedBox(
+                                                width: 16.w,
+                                                height: 16.w,
+                                                child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: PRIMARY,
+                                                ),
+                                              )
+                                            else
+                                              Icon(Icons.add, size: 18.sp, color: TEXT_SECONDARY),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   ),
@@ -372,62 +411,172 @@ class _MealTrackerState extends State<MealTrackerPage> {
   }
 
   handleSearchClose() {
+    // Closing the results also turns the filter off, or an empty search
+    // would keep listing personal foods.
+    _searchId++;
     setState(() {
       showSearchRes = false;
+      personalOnly = false;
     });
   }
 
+  /// Only foods the user created are searched (and, with no search text,
+  /// all of them are listed).
+  bool personalOnly = false;
+
+  void togglePersonalOnly() {
+    personalOnly = !personalOnly;
+    handleSearchChange(foodNameControl.text);
+  }
+
+  Widget _personalFoodsChip() {
+    final on = personalOnly;
+    return Material(
+      color: on ? PRIMARY.withValues(alpha: 0.14) : Colors.transparent,
+      borderRadius: BorderRadius.circular(10.r),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10.r),
+        onTap: togglePersonalOnly,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10.r),
+            border: Border.all(color: on ? PRIMARY : BORDER_PRIMARY),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                on ? Icons.check_rounded : Icons.person_outline_rounded,
+                size: 15.sp,
+                color: on ? PRIMARY : TEXT_SECONDARY,
+              ),
+              SizedBox(width: 6.w),
+              Text(
+                'Personal Foods',
+                style: TextStyle(
+                  color: on ? PRIMARY : TEXT_SECONDARY,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13.sp,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   bool fetching = false;
+
+  /// Bumped on every keystroke so only the latest search's results show.
+  int _searchId = 0;
+
   handleSearchChange(String str) async {
-    showSearchRes = foodNameControl.text.isNotEmpty;
+    final searchId = ++_searchId;
+    showSearchRes = foodNameControl.text.isNotEmpty || personalOnly;
     searchfoods = [];
     fetching = true;
     setState(() {});
-    if (foodNameControl.text.isEmpty) {
+    if (!showSearchRes) {
       return;
     }
-    searchfoods = await foodService.searchFood(str);
+    // Wait for typing to pause before asking the server.
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (searchId != _searchId) return;
+    List<Food> results = [];
+    try {
+      results = await foodService.searchFood(str, personalOnly: personalOnly);
+    } catch (e) {
+      if (searchId == _searchId) showErrorToast(e);
+    }
+    if (searchId != _searchId || !mounted) return;
+    searchfoods = results;
     fetching = false;
     setState(() {});
   }
 
+  /// True while a FoodEntryPage is open, so a quick second tap can't push
+  /// it again.
+  bool _navigating = false;
+
+  /// Opens the entry page for a catalog [food]; it logs the food itself.
   showAddFoodModal(Food food) async {
-    var newFood = food.clone();
-    var returnedFood = await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => FoodEntryPage(food: newFood, isCreateMode: true),
-      ),
-    );
-    if (returnedFood != null) {
-      widget.meal.foods.add(returnedFood.clone());
-      dayService.updateDayData(widget.day);
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FoodEntryPage(
+            food: food.clone(),
+            isCreateMode: true,
+            meal: widget.meal,
+            day: widget.day,
+          ),
+        ),
+      );
+    } finally {
+      _navigating = false;
     }
+    if (!mounted) return;
+    _resetSearch();
+  }
+
+  /// Clears the search text; with the Personal Foods filter on, the list of
+  /// personal foods shows again.
+  void _resetSearch() {
     foodNameControl.text = '';
+    if (personalOnly) {
+      handleSearchChange('');
+      return;
+    }
+    _searchId++;
     showSearchRes = false;
     searchfoods = [];
     setState(() {});
   }
 
-  handleSelectSuggestedFood(Food food) {
-    var newFood = food.clone();
-    widget.meal.foods.add(newFood);
-    suggestedFoods.remove(food);
-    dayService.updateDayData(widget.day);
-    setState(() {});
+  /// Logs a suggested food straight away, in the amount last logged in this
+  /// meal (100 g for a catalog suggestion).
+  handleSelectSuggestedFood(Food food) async {
+    if (loggingSuggestions.contains(food)) return;
+    setState(() => loggingSuggestions.add(food));
+    try {
+      await dayService.logFood(widget.day, widget.meal, food.clone());
+      suggestedFoods.remove(food);
+    } catch (e) {
+      showErrorToast(e);
+    }
+    if (!mounted) return;
+    setState(() => loggingSuggestions.remove(food));
   }
 
   showAddFoodModalUpdateMode(Food food) async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => FoodEntryPage(food: food, isCreateMode: false),
-      ),
-    );
-    dayService.updateDayData(widget.day);
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FoodEntryPage(
+            food: food,
+            isCreateMode: false,
+            meal: widget.meal,
+            day: widget.day,
+          ),
+        ),
+      );
+    } finally {
+      _navigating = false;
+    }
+    if (!mounted) return;
     setState(() {});
   }
 
+  /// Generates a food with AI (saved to the catalog by FoodService), then
+  /// logs the amount picked in the popup.
   handleAICustomFood() async {
     var returnedFood = await showDialog(
       context: context,
@@ -435,14 +584,16 @@ class _MealTrackerState extends State<MealTrackerPage> {
       builder: (context) =>
           FoodDescriptionPopUp(initialName: foodNameControl.text),
     );
-    if (returnedFood != null) {
-      setState(() {
-        widget.meal.foods.add(returnedFood);
-        dayService.updateDayData(widget.day);
-        foodNameControl.text = '';
-        showSearchRes = false;
-        searchfoods = [];
-      });
+    if (returnedFood is! Food || !mounted) return;
+    final logged = await runWithLoader(
+      context,
+      () => dayService.logFood(widget.day, widget.meal, returnedFood),
+    );
+    if (!mounted) return;
+    if (logged != null) {
+      _resetSearch();
+    } else {
+      setState(() {});
     }
   }
 }

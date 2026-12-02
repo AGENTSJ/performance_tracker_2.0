@@ -1,38 +1,35 @@
-import 'package:hive_flutter/adapters.dart';
-import 'package:performance_tracker/db.dart';
+import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/userGoal.model.dart';
 
+/// Goal history: `/journey-and-goals/goals`.
 class UserGoalRepository {
-  final _goalBox = Hive.box<UserGoal>(Collections.userGoals.value);
+  final _api = locator<ApiClient>();
 
-  UserGoal? getActiveGoal() {
-    for (final goal in _goalBox.values) {
-      if (goal.isActive) return goal;
-    }
-    return null;
+  /// The active goal, or null if the user has none yet.
+  Future<UserGoal?> getActiveGoal() async {
+    final data = await _api.get('/journey-and-goals/goals/active');
+    return data == null ? null : UserGoal.fromApi(data as Map<String, dynamic>);
   }
 
-  UserGoal? getGoalById(int id) {
-    return _goalBox.get(id);
+  /// Every goal, newest first.
+  Future<List<UserGoal>> getAllGoals() async {
+    final data = await _api.get('/journey-and-goals/goals');
+    return asJsonList(data).map(UserGoal.fromApi).toList();
   }
 
-  List<UserGoal> getAllGoals() {
-    return _goalBox.values.toList();
-  }
-
-  Future<int> addGoal(UserGoal goal) async {
-    return await _goalBox.add(goal);
-  }
-
-  Future<void> putGoal(int id, UserGoal goal) async {
-    await _goalBox.put(id, goal);
-  }
-
-  Future<void> updateGoal(UserGoal goal) async {
-    await _goalBox.put(goal.key, goal);
-  }
-
-  Future<void> clearAllGoals() async {
-    await _goalBox.clear();
+  /// Saves a new goal as the active one. Fails with a conflict while a
+  /// journey is ongoing.
+  Future<UserGoal> addGoal({
+    required int stepGoal,
+    required double targetWeight,
+    required double caloricChangeGoal,
+  }) async {
+    final data = await _api.post('/journey-and-goals/goals', {
+      'calorieChangeGoal': caloricChangeGoal,
+      'stepGoal': stepGoal,
+      'targetWeight': targetWeight,
+    });
+    return UserGoal.fromApi(data as Map<String, dynamic>);
   }
 }

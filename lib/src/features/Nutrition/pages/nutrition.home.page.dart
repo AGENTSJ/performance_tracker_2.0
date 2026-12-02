@@ -10,6 +10,7 @@ import 'package:performance_tracker/core/services/avatar.service.dart';
 import 'package:performance_tracker/src/features/Nutrition/services/comments.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/mealContainer.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/nutritionAnalysis.page.dart';
@@ -38,25 +39,67 @@ class NutritionModuleState extends State<NutritionModule> {
   bool showDateSelector = false;
   bool showWholeGreetings = false;
   bool isHomePageLoading = false;
+  Object? loadError;
+  DateTime selectedDate = DateTime.now();
+
+  /// Bumped on every load, so a slow response for an earlier date can't
+  /// overwrite a newer one.
+  int _loadId = 0;
+
   @override
   void initState() {
     super.initState();
+    dayService.changes.addListener(_onDayChanged);
     _setHomePage(DateTime.now());
   }
 
-  _setHomePage(DateTime date,{bool refresh=false}) async {
-    isHomePageLoading = true;
-    refreshState();
-    var day = await dayService.getDayDataByDate(date);
-    user = await userService.getUserData();
-    currentDay = day;
-    _setCurrentDayMarker();
-    setCaloriesInDay();
+  @override
+  void dispose() {
+    dayService.changes.removeListener(_onDayChanged);
+    super.dispose();
+  }
+
+  /// Food was logged, edited or removed somewhere: reload without a spinner.
+  void _onDayChanged() {
+    _setHomePage(selectedDate, refresh: true, silent: true);
+  }
+
+  Future<void> _setHomePage(
+    DateTime date, {
+    bool refresh = false,
+    bool silent = false,
+  }) async {
+    final loadId = ++_loadId;
+    selectedDate = date;
+    if (!silent) {
+      isHomePageLoading = true;
+      loadError = null;
+      refreshState();
+    }
+    try {
+      final results = await Future.wait([
+        dayService.getDayDataByDate(date),
+        userService.getUserData(),
+      ]);
+      if (loadId != _loadId) return;
+      currentDay = results[0] as Day;
+      user = results[1] as User;
+      loadError = null;
+      _setCurrentDayMarker();
+      setCaloriesInDay();
+    } catch (e) {
+      if (loadId != _loadId) return;
+      if (silent && currentDay != null) {
+        showErrorToast(e);
+      } else {
+        loadError = e;
+      }
+    }
     isHomePageLoading = false;
-    if(!refresh)
-    {
+    if (!refresh && !silent) {
       await Future.delayed(Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS));
     }
+    if (loadId != _loadId) return;
     showDateSelector = false;
     refreshState();
   }
@@ -102,10 +145,16 @@ class NutritionModuleState extends State<NutritionModule> {
         backgroundColor: BACKGROUND,
         shape: ContinuousRectangleBorder(),
       ),
-      body: !isHomePageLoading
-          ? RefreshIndicator(
+      body: isHomePageLoading
+          ? LoadingPage()
+          : (loadError != null || currentDay == null)
+          ? ErrorRetryView(
+              error: loadError ?? 'Not loaded',
+              onRetry: () => _setHomePage(selectedDate),
+            )
+          : RefreshIndicator(
               onRefresh: () async {
-                await _setHomePage(DateTime.now());
+                await _setHomePage(selectedDate, refresh: true, silent: true);
               },
               child: Stack(
                 children: [
@@ -191,7 +240,7 @@ class NutritionModuleState extends State<NutritionModule> {
                             ),
                           ),
                           SizedBox(height: 20.h),
-                          ...currentDay!.meals!.map(
+                          ...currentDay!.meals.map(
                             (meal) => MealContainer(
                               key: ValueKey(
                                 "$dayMarker ${meal.calories} ${meal.mealName}",
@@ -199,7 +248,11 @@ class NutritionModuleState extends State<NutritionModule> {
                               meal: meal,
                               day: currentDay!,
                               onMealUpdated: (value) {
-                                _setHomePage(currentDay!.dayTime);
+                                _setHomePage(
+                                  currentDay!.dayTime,
+                                  refresh: true,
+                                  silent: true,
+                                );
                               },
                             ),
                           ),
@@ -209,15 +262,14 @@ class NutritionModuleState extends State<NutritionModule> {
                   ],
                 ],
               ),
-            )
-          : LoadingPage(),
+            ),
     );
   }
 
   handleDatePickerEnable() async {
     var pickedDate = await showDatePicker(
       context: context,
-      initialDate: currentDay!.dayTime,
+      initialDate: currentDay?.dayTime ?? selectedDate,
       firstDate: DateTime(2000),
       lastDate: DateTime.now().add(Duration(days: 7)),
     );

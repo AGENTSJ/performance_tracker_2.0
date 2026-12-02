@@ -1,18 +1,10 @@
-import 'package:hive/hive.dart';
-part 'generated/activity.model.g.dart';
-
-@HiveType(typeId: 17)
-class Activity
-{
-  @HiveField(0)
+/// A day's activity, synced from the device's health data to the backend.
+class Activity {
   int steps;
   Activity({required this.steps});
 
-  Map<String, dynamic> toJson() => {
-    'steps': steps,
-  };
+  Map<String, dynamic> toJson() => {'steps': steps};
 
-  factory Activity.fromJson(Map<String, dynamic> json) => Activity(
-    steps: json['steps'] as int,
-  );
+  factory Activity.fromJson(Map<String, dynamic> json) =>
+      Activity(steps: json['steps'] as int);
 }

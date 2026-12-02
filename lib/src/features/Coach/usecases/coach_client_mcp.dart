@@ -4,7 +4,6 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.dart';
 import 'package:performance_tracker/src/features/Workout/models/advice.model.dart';
-import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/core/services/ai.service.dart';
 import 'package:performance_tracker/src/features/Coach/models/AiResponse.model.dart';
 import 'package:performance_tracker/src/features/Coach/models/coach_server_dto.dart';
@@ -73,79 +72,45 @@ class CoachClientMcp {
 
   Tool description 
 
-    1 updateAdvices : takes {advices: [
-    {
-      "title": "string - onGoing ",(current active advices) 
-      "advices": [
-        {
-          "adviceDesc": "string - detailed advice text",
-          "conditions": "string - when or under what conditions this advice applies",
-          "title": "string - short advice title",
-        }
-      ],
-      "type": "string onGoing"
-    },
-    {
-      "title": "string - Worked", (advices that has been sure have been worked on user),
-      "advices": [
-        {
-          "adviceDesc": "string - detailed advice text",
-          "conditions": "string - when or under what conditions was given and why it worked",
-          "title": "string - short advice title",
-        }
-      ],
-      "type": "string - worked "
-    },
-    {
-      "title": "string - Not Worked", (advices that has proven to not work)
-      "advices": [
-        {
-          "adviceDesc": "string - detailed advice text",
-          "conditions": "string - when or under what conditions this advice applied and why it didn't work",
-          "title": "string - short advice title",
-        }
-      ],
-      "type": "string - notWorked"
-    }
-  ]} NOTE: YOUR RESPONSE PARAMETER FOR THIS TOOL SHOULD CONTAIN THE UPDATED SET ALONG WITH THE NEWLY ADDED AND PREVIOUS IF ANY CHANGES OR SHIFTS THE UPDATED SET
-  
+    1 updateAdvices : takes {"advices": [
+      {
+        "title": "string - short advice title",
+        "adviceDesc": "string - detailed advice text",
+        "conditions": "string - when or under what conditions this advice applies, or why it worked / didn't work",
+        "status": "string - one of onGoing (currently followed), worked (proven to work), notWorked (proven not to work)",
+        "category": "string - one of ${AdviceCategory.values.map((c) => c.code).join(', ')} (default TRAINING)"
+      }
+    ]} NOTE: YOUR RESPONSE PARAMETER FOR THIS TOOL REPLACES ALL OF THE USER'S ADVICES, SO IT MUST CONTAIN THE FULL UPDATED LIST: THE PREVIOUS ADVICES (WITH ANY STATUS CHANGES) ALONG WITH THE NEWLY ADDED ONES
+
   2 addRoutine : takes parameters {'routineName': string - name for the routine ,'routineDesc' :'short description of routine' ,'newWorkouts':[workout object],'workoutIds':[id of  workouts if they exist (int)]}
-  
-  3 updateRoutine : takes parameters {'routineKey' : 'existing id of routine','newWorkouts':[workout object],'workoutIds':[id of  workouts if they exist (int)]}
-  Note : the workout ids list is the updated list that is if any added the workoutIds have the new one along with old ones
+
+  3 updateRoutine : takes parameters {'routineKey' : int - existing id of routine,'newWorkouts':[workout object],'workoutIds':[id of  workouts if they exist (int)]}
+  Note : the workout ids list is the updated list that is if any added the workoutIds have the new one along with old ones, in routine order
   newWorkouts is where if the workout doesn't exist in the app u can create one
     Note an workout should not have sets of same kg multiple times since they are for progress tracking if u need to ask user to do multiple sets with same kg update in description that is workout journal
-    all keys must have default value if not significant for parsing plus sets value kg is unique for workout meaning the two sets of sma e value must not exist within a workout
+    all keys must have default value if not significant for parsing plus sets value kg is unique for workout meaning the two sets of same value must not exist within a workout
     Workout object structure {
-      "key" : int (not required for creating of new workout)
       "name": "String - name of the workout",
       "sets": [
         {
           "value": "Double - Kg unit of set",
-          "history": [
-            {
-              "entryDate": "String (ISO 8601 DateTime) - date of the logged entry",
-              "value": "Integer - recorded value (e.g., reps)"
-            }
-          ],
-          "pr": "Integer - personal record for the set",
           "enabled": "Boolean - whether this set is active"
         }
       ],
-      "enabled": "Boolean - whether the workout is active",
       "desc": "String - description of the workout",
       "volumes": [
         {
           "muscleName": "String - name of the muscle group",
-          "volume": "Double - total training volume for that muscle"
+          "volume": "Double - training volume of one set for that muscle, between 0 and 1"
         }
       ]
     }
-    Note muscleName can be of ${TRAINABLE_MUSCLES.join(',')}
-  4 addWorkout takes : {'workout':workout object} without key attribute 
-  
-  5 updateWorkout takes : {'workoutId': int key of workout, 'workout': updated workout object with key attribute } make sure not to remove a set if u dont want user to do 
-  an set make enabled false 
+    Note muscleName must be one of ${TRAINABLE_MUSCLES.join(',')}
+    Sets' history (reps logged) is recorded by the user only, never send it.
+  4 addWorkout takes : {'workout':workout object}
+
+  5 updateWorkout takes : {'workoutId': int id of workout, 'workout': updated workout object } make sure not to remove a set if u dont want user to do
+  an set make enabled false. App default workouts can't be renamed or have their volumes changed; their desc is saved as the user's note.
   above tools if 
   NOTE : Your response should be in json and nothing else is required adhere to payload structure at all time
   ''';
@@ -225,43 +190,89 @@ class CoachClientMcp {
   }
 
   Future<dynamic> act(ServerProtocolDTO received) async {
+    final params = received.parameters;
     switch (received.tool) {
       case CoachServerTools.updateAdvices:
-        List<AdviceSet> sets = (received.parameters['advices'] as List<dynamic>)
-            .map((advset) => AdviceSet.fromJson(advset))
-            .toList();
-        await coachServer.updateAdviceSets(advices: sets);
+        await coachServer.updateAdvices(_parseAdvices(params['advices']));
         return;
       case CoachServerTools.addWorkout:
-        await coachServer.addWorkout(
-          Workout.fromJson(received.parameters["workout"]) 
-        );
+        await coachServer.addWorkout(_parseWorkout(params['workout']));
         return;
       case CoachServerTools.updateWorkout:
-        await coachServer.updateWorkout(
-            received.parameters['workoutId'],
-            Workout.fromJson(received.parameters["workout"])
-          );
+        final id = _parseInt(params['workoutId']);
+        if (id == null) return;
+        await coachServer.updateWorkout(id, _parseWorkout(params['workout']));
         return;
       case CoachServerTools.addRoutine:
         await coachServer.addRoutine(
-          routineName: received.parameters["routineName"],
-          routineDesc: received.parameters["routineDesc"],
-          newWorkouts: (received.parameters["newWorkouts"] as List<dynamic>)
-              .map((w) => Workout.fromJson(w))
-              .toList(),
-          workoutIds: (received.parameters["workoutIds"] as List<dynamic>).map((i)=>int.parse(i.toString())).toList(),
+          routineName: '${params['routineName'] ?? ''}',
+          routineDesc: '${params['routineDesc'] ?? ''}',
+          newWorkouts: _parseWorkouts(params['newWorkouts']),
+          workoutIds: _parseIds(params['workoutIds']),
         );
-        break;
+        return;
       case CoachServerTools.updateRoutine:
+        final id = _parseInt(params['routineKey']);
+        if (id == null) return;
         await coachServer.updateRoutine(
-          routineKey: received.parameters["routineKey"],
-          newWorkouts: (received.parameters["newWorkouts"] as List<dynamic>)
-              .map((w) => Workout.fromJson(w))
-              .toList(),
-          workoutIds: (received.parameters["workoutIds"] as List<dynamic>).map((i)=>int.parse(i.toString())).toList(),
+          routineKey: id,
+          newWorkouts: _parseWorkouts(params['newWorkouts']),
+          workoutIds: _parseIds(params['workoutIds']),
         );
         return;
     }
+  }
+
+  static int? _parseInt(Object? value) => int.tryParse('$value');
+
+  static List<int> _parseIds(Object? value) => ((value as List<dynamic>?) ?? [])
+      .map(_parseInt)
+      .whereType<int>()
+      .toList();
+
+  static CoachWorkoutSpec _parseWorkout(Object? value) =>
+      CoachWorkoutSpec.fromJson(value as Map<String, dynamic>);
+
+  static List<CoachWorkoutSpec> _parseWorkouts(Object? value) =>
+      ((value as List<dynamic>?) ?? [])
+          .map((w) => CoachWorkoutSpec.fromJson(w as Map<String, dynamic>))
+          .toList();
+
+  /// Flat advices `{title, adviceDesc, conditions, status, category}`. The
+  /// old grouped format (`{title, type, advices: [...]}` per status) is
+  /// accepted too.
+  static List<Advice> _parseAdvices(Object? value) {
+    final advices = <Advice>[];
+    void add(Map<String, dynamic> json, String? groupStatus) {
+      final title = '${json['title'] ?? ''}'.trim();
+      final desc = '${json['adviceDesc'] ?? json['description'] ?? ''}'.trim();
+      if (title.isEmpty || desc.isEmpty) return;
+      final statusName = '${json['status'] ?? groupStatus ?? ''}'.trim();
+      final conditions = '${json['conditions'] ?? ''}'.trim();
+      advices.add(
+        Advice(
+          title: title,
+          adviceDesc: desc,
+          conditions: conditions.isEmpty ? '-' : conditions,
+          date: DateTime.now(),
+          category: AdviceCategory.fromCode('${json['category'] ?? ''}'.trim().toUpperCase()),
+          status: AdviceStatus.values
+              .where((s) => s.name.toLowerCase() == statusName.toLowerCase())
+              .firstOrNull ?? AdviceStatus.onGoing,
+        ),
+      );
+    }
+
+    for (final item in (value as List<dynamic>?) ?? []) {
+      final json = item as Map<String, dynamic>;
+      if (json['advices'] is List) {
+        for (final a in json['advices'] as List<dynamic>) {
+          add(a as Map<String, dynamic>, '${json['type'] ?? ''}'.trim());
+        }
+      } else {
+        add(json, null);
+      }
+    }
+    return advices;
   }
 }

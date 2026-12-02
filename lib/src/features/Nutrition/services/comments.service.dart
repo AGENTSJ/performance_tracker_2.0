@@ -23,8 +23,12 @@ class CommentsService {
     Future.microtask(
       ()async
       {
-        user = await userService.getUserData();
-        userAccountCreatedDate = "${user!.createdAt}";
+        try {
+          user = await userService.getUserData();
+          userAccountCreatedDate = "${user!.createdAt}";
+        } catch (_) {
+          // Only extra context for the AI; fine to go without.
+        }
       }
     );
   }
@@ -34,8 +38,8 @@ class CommentsService {
   Future<String> _goalDescription(Day day) async
   {
     final user = await userService.getUserData();
-    final goal = userGoalService.getGoalForDate(day.dayTime) ??
-        userGoalService.getActiveGoal();
+    final goal = await userGoalService.getGoalForDate(day.dayTime) ??
+        await userGoalService.getActiveGoal();
     final maintenance = dayService.getMaintenanceCalories(day, user);
     return "User is currently at ${user.weight}kg and has a goal to reach ${goal.targetWeight}kg Todays target calories is ${userGoalService.getCalorieTarget(user, goal, maintenance).round()}";
   }
@@ -56,7 +60,7 @@ class CommentsService {
       }
       day.comments ??=  DayComments();
       day.comments!.overallDietComments = genComment;
-      dayService.updateDayData(day);
+      await dayService.saveDayComments(day);
       return genComment;
     }
     else
@@ -77,7 +81,7 @@ class CommentsService {
           return GeneratedComment(comment: 'Sorry, I am not able to respond now. Please try again later.', timeOfGeneration: DateTime.now(), macrosAtGenTime: MacroNutrients( 0, 0,  0, 0,0));
         }
         day.comments!.overallDietComments = genComment;
-        dayService.updateDayData(day);
+        await dayService.saveDayComments(day);
         return genComment;
 
       }
@@ -90,11 +94,19 @@ class CommentsService {
     var currMacro = dayService.getDaysCalories(day);
     var currMacroStructure = currMacro.toJson();
     String todayMacroStructure = "${dayService.getDateString(day.dayTime)} : ${jsonEncode(currMacroStructure)}";
-    for(var i = 1;i<CONTEXT_LIMIT_DAYS;i++)
-    {
-      Day? currDay = await dayService.getDayDataByDate(day.dayTime.subtract(Duration(days: i)));
-      String macroStructureOnTheDay = jsonEncode(dayService.getDaysCalories(currDay!).toJson());
-      contextInformation+="${dayService.getDateString(currDay.dayTime)} : $macroStructureOnTheDay";
+    // The previous days, in one request, most recent first (as before).
+    try {
+      final pastDays = await dayService.getDaysInRange(
+        day.dayTime.subtract(Duration(days: CONTEXT_LIMIT_DAYS - 1)),
+        day.dayTime.subtract(const Duration(days: 1)),
+        includeEmpty: true,
+      );
+      for (final currDay in pastDays.reversed) {
+        String macroStructureOnTheDay = jsonEncode(dayService.getDaysCalories(currDay).toJson());
+        contextInformation+="${dayService.getDateString(currDay.dayTime)} : $macroStructureOnTheDay";
+      }
+    } catch (_) {
+      // Past days are only extra context; comment on today without them.
     }
 
     const String instructions = '''
@@ -144,7 +156,7 @@ class CommentsService {
       }
       day.comments ??=  DayComments();
       day.comments!.macroNutrientsComments = genComment;
-      dayService.updateDayData(day);
+      await dayService.saveDayComments(day);
       return genComment;
     }
     else
@@ -166,7 +178,7 @@ class CommentsService {
           return GeneratedComment(comment: 'Sorry, I am not able to respond now. Please try again later.', timeOfGeneration: DateTime.now(), macrosAtGenTime: MacroNutrients( 0, 0,  0, 0,0));
         }
         day.comments!.macroNutrientsComments = genComment;
-        dayService.updateDayData(day);
+        await dayService.saveDayComments(day);
         return genComment;
 
       }
@@ -221,7 +233,7 @@ class CommentsService {
       }
       day.comments ??=  DayComments();
       day.comments!.microNutrientsComments = genComment;
-      dayService.updateDayData(day);
+      await dayService.saveDayComments(day);
       return genComment;
     }
     else
@@ -243,7 +255,7 @@ class CommentsService {
           return GeneratedComment(comment: 'Sorry, I am not able to respond now. Please try again later.', timeOfGeneration: DateTime.now(), macrosAtGenTime: MacroNutrients( 0, 0,  0, 0,0));
         }
         day.comments!.microNutrientsComments = genComment;
-        dayService.updateDayData(day);
+        await dayService.saveDayComments(day);
         return genComment;
 
       }

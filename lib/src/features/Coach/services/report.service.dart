@@ -4,6 +4,7 @@ import 'package:performance_tracker/core/extensions/double_extensions.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/core/models/user.model.dart';
+import 'package:performance_tracker/core/models/userGoal.model.dart';
 import 'package:performance_tracker/src/features/Coach/repositories/report.repository.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/fatigue.service.dart';
@@ -17,6 +18,8 @@ import 'package:performance_tracker/src/features/Workout/services/routine.servic
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
 
+/// AI-ready reports on the user's data. The reports themselves are stored on
+/// the device (Hive); the data they describe comes from the backend.
 class ReportService {
   final ReportRepository _repository = locator<ReportRepository>();
   final _commonService = locator<CommonService>();
@@ -65,19 +68,26 @@ class ReportService {
     Report? report;
     if (previousReport == null ||
         now.difference(previousReport.entityLastUpdated).inHours > 1) {
-      var user = await _userService.getUserData();
-      var today = await _dayService.getDayDataByDate(now);
-      var stepsToday = await _healthService.getStepsByDate(now);
-      var macrosToday = _dayService.getDaysCalories(today!);
-      var goal = _userGoalService.getActiveGoal();
+      final results = await Future.wait([
+        _userService.getUserData(),
+        _dayService.getDayDataByDate(now),
+        _healthService.getStepsByDate(now),
+        _userGoalService.getActiveGoal(),
+      ]);
+      final user = results[0] as User;
+      final today = results[1] as Day;
+      final stepsToday = results[2] as int;
+      final goal = results[3] as UserGoal;
+      var nutritionToday = _dayService.getDaysCalories(today);
       var maintenance = _userGoalService.fetchMaintenanceCalories(
         user,
         steps: goal.stepGoal,
-        macrosToday,
+        nutritionToday,
       );
-      var nutritionToday = _dayService.getDaysCalories(today!);
       String context =
           '''User Name : ${user.name}
+      Age: ${user.age}
+      Gender: ${user.gender.name}
       Current Weight: ${user.weight}
       Height: ${user.height}
       User target weight : ${goal.targetWeight}
@@ -100,20 +110,24 @@ class ReportService {
         type: EntityType.nutrition,
       );
       if (previousReport != null) {
-        await removeReport(previousReport);
+        await removeReport(previousReport.key);
       }
-      createReport(report);
+      await createReport(report);
     } else {
       report = previousReport;
     }
     return report;
   }
 
+  /// Builds and stores [workout]'s report. Pass [fatigue] when reporting on
+  /// many workouts so it's built once.
   Future<Report> getWorkoutReport(
     Workout workout,
-    DateTime? summaryFromDate,
-  ) async {
-    var entityId = "Workout ${workout.key}";
+    DateTime? summaryFromDate, {
+    FatigueCalculator? fatigue,
+  }) async {
+    fatigue ??= await _fatigueService.calculator();
+    var entityId = "Workout ${workout.id}";
     var enabledSets = workout.sets.where((set) => set.enabled).toList();
     var totalEnabledSet = enabledSets.length;
 
@@ -128,21 +142,24 @@ class ReportService {
     }
     buffer.writeln();
 
-    buffer.write(_buildSetMatrix(workout, enabledSets, summaryFromDate));
+    buffer.write(
+      _buildSetMatrix(workout, enabledSets, summaryFromDate, fatigue),
+    );
     buffer.writeln("Performance Analysis For Each Set");
-    buffer.write(_buildProgressionTable(workout, enabledSets,));
+    buffer.write(_buildProgressionTable(workout, enabledSets, fatigue));
     if (workout.desc.trim().isNotEmpty) {
-      buffer.writeln(
-        "**User journal while doing the workout:** ${workout.desc}",
-      );
+      buffer.writeln("**Workout description:** ${workout.desc}");
+    }
+    final note = workout.note;
+    if (note != null && note.trim().isNotEmpty) {
+      buffer.writeln("**User journal while doing the workout:** $note");
     }
     var workRep = buffer.toString();
 
     var previousReport = fetchReportsByEntityId(entityId);
 
-    Report? report;
     final now = DateTime.now();
-    report = Report(
+    final report = Report(
       generatedAt: now,
       entityLastUpdated: now,
       entityId: entityId,
@@ -161,11 +178,16 @@ class ReportService {
     Routine routine,
     DateTime? summaryFromDate,
   ) async {
-    var entityId = "Routine ${routine.key}";
+    var entityId = "Routine ${routine.id}";
     var routineSummary =
         "Routine name : ${routine.name}\nVolumes in the Routine : \n";
-    var workouts = await _routineService.getRoutinesWorkouts(routine);
-    var volumes = await _routineService.getRoutinesVolume(routine);
+    final loaded = await Future.wait([
+      _routineService.getRoutinesWorkouts(routine),
+      _routineService.getRoutinesVolume(routine),
+    ]);
+    var workouts = loaded[0] as List<Workout>;
+    var volumes = loaded[1] as List<WorkoutVolume>;
+    final fatigue = await _fatigueService.calculator();
     List<Future<Report>> futures = [];
     var previousReport = fetchReportsByEntityId(entityId);
     Report? report;
@@ -184,8 +206,7 @@ class ReportService {
       routineSummary += "\t${vol.muscleName} ${vol.volume}\n";
     }
     for (var work in workouts) {
-      futures.add(getWorkoutReport(work, summaryFromDate));
-      // break;
+      futures.add(getWorkoutReport(work, summaryFromDate, fatigue: fatigue));
     }
 
     final results = await Future.wait(futures);
@@ -204,7 +225,6 @@ class ReportService {
             previousReport.entityLastUpdated.isBefore(
               routineEntityLastUpdatedAt,
             ))) {
-      print("started ${routine.name} context");
       final modelName = await _aiService.getSelectedModel();
       var resp = await _aiService.getResponse(
         routineSummary,
@@ -212,7 +232,6 @@ class ReportService {
         modelType: Models.Pro,
         modelName: modelName,
       );
-      print("finished ${routine.name} context");
 
       routineEntityLastUpdatedAt ??= DateTime.now();
       report = Report(
@@ -233,15 +252,20 @@ class ReportService {
     return report;
   }
 
-  Future<List<Report>>  getAndCreateAllWorkoutReports() async {
-    List<Report> reports = []; 
-    var workouts = await _workoutService.getAllWorkouts();
+  /// Builds a report for every workout the user has sets on (app default
+  /// workouts they never used are skipped).
+  Future<List<Report>> getAndCreateAllWorkoutReports() async {
+    List<Report> reports = [];
+    var workouts = await _workoutService.getAllWorkouts(refresh: true);
+    final fatigue = await _fatigueService.calculator();
     for (var workout in workouts) {
-      var rep = await getWorkoutReport(workout, null);
+      if (workout.sets.isEmpty) continue;
+      var rep = await getWorkoutReport(workout, null, fatigue: fatigue);
       reports.add(rep);
     }
     return reports;
   }
+
   /// Concatenates every stored report of [type] into a single markdown string
   /// ready to be dropped on the clipboard. Returns an empty string when no
   /// report of that type is stored.
@@ -284,12 +308,13 @@ class ReportService {
   /// rollup table followed by the meal by meal breakdown of each day.
   Future<String> buildNutritionExport(int weeks) async {
     final from = _windowStart(weeks);
-    final days = _daysInLastWeeks(weeks);
-    final user = await _userService.getUserData();
+    final context = await _loadExportContext(weeks, includeEmptyDays: false);
+    final user = context.user;
+    final days = context.days;
 
     final buffer = StringBuffer();
     buffer.writeln("# Nutrition export - last ${weeks * 7} days");
-    buffer.write(_buildExportHeader(user, from));
+    buffer.write(_buildExportHeader(user, context.activeGoal, from));
 
     if (days.isEmpty) {
       buffer.writeln("_No days logged in this period._");
@@ -303,7 +328,7 @@ class ReportService {
     final maintenanceByDay = <Day, double>{};
     for (var day in days) {
       final macros = _dayService.getDaysCalories(day);
-      final steps = await _stepsForDay(day);
+      final steps = day.activity?.steps ?? 0;
       macrosByDay[day] = macros;
       stepsByDay[day] = steps;
       maintenanceByDay[day] = _userGoalService.fetchMaintenanceCalories(
@@ -321,6 +346,10 @@ class ReportService {
     buffer.writeln("| --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     for (var day in days) {
       final macros = macrosByDay[day]!;
+      final goal = _userGoalService.goalForDate(context.goals, day.dayTime);
+      final calorieGoal = goal == null
+          ? null
+          : _userGoalService.getCalorieTarget(user, goal, maintenanceByDay[day]!);
       buffer.writeln(
         "| ${_commonService.getDateString(day.dayTime)} "
         "| ${_fmtNutrient(macros.calories)} "
@@ -330,7 +359,7 @@ class ReportService {
         "| ${_fmtNutrient(macros.fiber)} "
         "| ${stepsByDay[day]} "
         "| ${_fmtNutrient(maintenanceByDay[day])} "
-        "| ${_fmtNutrient(_calorieGoalForDay(user, day, maintenanceByDay[day]!))} |",
+        "| ${_fmtNutrient(calorieGoal)} |",
       );
     }
     buffer.writeln();
@@ -365,9 +394,7 @@ class ReportService {
       );
       buffer.writeln();
 
-      final meals = (day.meals ?? [])
-          .where((meal) => meal.foods.isNotEmpty)
-          .toList();
+      final meals = day.meals.where((meal) => meal.foods.isNotEmpty).toList();
       if (meals.isEmpty) {
         buffer.writeln("_No food logged._");
         buffer.writeln();
@@ -396,22 +423,22 @@ class ReportService {
   /// walked per day against the step goal that was in place on that day.
   Future<String> buildActivityExport(int weeks) async {
     final from = _windowStart(weeks);
-    final days = _daysInLastWeeks(weeks);
-    final user = await _userService.getUserData();
+    final context = await _loadExportContext(weeks, includeEmptyDays: true);
+    final user = context.user;
+    final days = context.days;
 
     final buffer = StringBuffer();
     buffer.writeln("# Activity export - last ${weeks * 7} days");
-    buffer.write(_buildExportHeader(user, from));
+    buffer.write(_buildExportHeader(user, context.activeGoal, from));
 
     if (days.isEmpty) {
-      buffer.writeln("_No days logged in this period._");
+      buffer.writeln("_No days in this period._");
       return buffer.toString();
     }
 
-    final stepsByDay = <Day, int>{};
-    for (var day in days) {
-      stepsByDay[day] = await _stepsForDay(day);
-    }
+    final stepsByDay = <Day, int>{
+      for (var day in days) day: day.activity?.steps ?? 0,
+    };
 
     buffer.writeln("## Daily steps");
     buffer.writeln();
@@ -420,11 +447,12 @@ class ReportService {
     var daysGoalMet = 0;
     for (var day in days) {
       final steps = stepsByDay[day]!;
-      // Each day is measured against the goal period it falls in, falling
-      // back to the active goal for days before the first period.
-      final goal = (_userGoalService.getGoalForDate(day.dayTime) ??
-              _userGoalService.getActiveGoal())
-          .stepGoal;
+      // Each day is measured against the goal in effect then, falling back
+      // to the active goal for days before the first goal.
+      final goal =
+          (_userGoalService.goalForDate(context.goals, day.dayTime) ??
+                  context.activeGoal)
+              .stepGoal;
       final goalMet = goal > 0 && steps >= goal;
       if (goalMet) {
         daysGoalMet++;
@@ -440,7 +468,7 @@ class ReportService {
     buffer.writeln();
 
     final totalSteps = stepsByDay.values.fold<int>(0, (sum, s) => sum + s);
-    buffer.writeln("Days logged in this period: ${days.length}");
+    buffer.writeln("Days in this period: ${days.length}");
     buffer.writeln("Total steps: $totalSteps");
     buffer.writeln(
       "Average steps per day: "
@@ -450,15 +478,33 @@ class ReportService {
     return buffer.toString();
   }
 
-  /// Calorie target for [day] from the goal period it falls in.
-  double? _calorieGoalForDay(User user, Day day, double maintenance) {
-    final goal = _userGoalService.getGoalForDate(day.dayTime);
-    if (goal == null) return null;
-    return _userGoalService.getCalorieTarget(user, goal, maintenance);
+  /// Loads everything an export needs in parallel: the user, goals and the
+  /// window's days (with synced steps). Recent device steps are pushed first
+  /// so the export has today's numbers.
+  Future<_ExportContext> _loadExportContext(
+    int weeks, {
+    required bool includeEmptyDays,
+  }) async {
+    final now = DateTime.now();
+    final from = _windowStart(weeks);
+    final today = DateTime(now.year, now.month, now.day);
+    await _healthService.syncRecentSteps(days: weeks * 7);
+    final results = await Future.wait([
+      _userService.getUserData(),
+      _userGoalService.getAllGoals(refresh: true),
+      _userGoalService.getActiveGoal(),
+      _dayService.getDaysInRange(from, today, includeEmpty: includeEmptyDays),
+    ]);
+    return _ExportContext(
+      user: results[0] as User,
+      goals: results[1] as List<UserGoal>,
+      activeGoal: results[2] as UserGoal,
+      days: results[3] as List<Day>,
+    );
   }
 
   /// The user block every export opens with, plus the window it covers.
-  String _buildExportHeader(User user, DateTime from) {
+  String _buildExportHeader(User user, UserGoal goal, DateTime from) {
     final buffer = StringBuffer();
     buffer.writeln(
       "${_commonService.getDateString(from)} to ${_commonService.getDateString(DateTime.now())}",
@@ -467,7 +513,6 @@ class ReportService {
     buffer.writeln("User Name : ${user.name}");
     buffer.writeln("Current Weight: ${user.weight}");
     buffer.writeln("Height: ${user.height}");
-    final goal = _userGoalService.getActiveGoal();
     buffer.writeln("User target weight : ${goal.targetWeight}");
     buffer.writeln("User target steps per day: ${goal.stepGoal}");
     buffer.writeln();
@@ -477,33 +522,7 @@ class ReportService {
   /// First day of the window covering the last [weeks] week(s), today included.
   DateTime _windowStart(int weeks) {
     final now = DateTime.now();
-    return DateTime(
-      now.year,
-      now.month,
-      now.day,
-    ).subtract(Duration(days: weeks * 7 - 1));
-  }
-
-  /// Days already stored inside the last [weeks] week(s), oldest first. Reads
-  /// storage straight so no empty day is created for a date never opened.
-  List<Day> _daysInLastWeeks(int weeks) {
-    final now = DateTime.now();
-    final from = _windowStart(weeks);
-    final until = DateTime(now.year, now.month, now.day, 23, 59, 59);
-    return _dayService
-        .getAllDays()
-        .where(
-          (day) => !day.dayTime.isBefore(from) && !day.dayTime.isAfter(until),
-        )
-        .toList()
-      ..sort((a, b) => a.dayTime.compareTo(b.dayTime));
-  }
-
-  /// Steps for [day] from the health platform, falling back to what the day
-  /// stored when the platform has no permission to answer.
-  Future<int> _stepsForDay(Day day) async {
-    final steps = await _healthService.getStepsByDate(day.dayTime);
-    return steps == 0 ? (day.activity?.steps ?? 0) : steps;
+    return DateTime(now.year, now.month, now.day - (weeks * 7 - 1));
   }
 
   String _fmtNutrient(double? value) => value.safe.toStringAsFixed(1);
@@ -524,6 +543,7 @@ class ReportService {
     Workout workout,
     List<WorkSet> enabledSets,
     DateTime? summaryFromDate,
+    FatigueCalculator fatigue,
   ) {
     bool withinRange(TrackEntry entry) =>
         summaryFromDate == null || !entry.entryDate.isBefore(summaryFromDate);
@@ -550,7 +570,6 @@ class ReportService {
     }
 
     // Fatigue-adjusted reps for a set on a given day, or "" if not logged.
-    final fatigue = _fatigueService.calculator();
     String cellFor(WorkSet set, String label) {
       for (var entry in set.history) {
         if (!withinRange(entry)) continue;
@@ -579,7 +598,11 @@ class ReportService {
     return buffer.toString();
   }
 
-  String _buildProgressionTable(Workout workout, List<WorkSet> enabledSets) {
+  String _buildProgressionTable(
+    Workout workout,
+    List<WorkSet> enabledSets,
+    FatigueCalculator fatigue,
+  ) {
     final buffer = StringBuffer();
 
     buffer.writeln("| Weight | Trend |");
@@ -589,6 +612,7 @@ class ReportService {
       final progression = _workoutService.getWorkSetProgression(
         workout,
         set.history,
+        fatigue: fatigue,
       );
 
       buffer.writeln("| ${set.value}kg | ${progression.name} |");
@@ -596,4 +620,18 @@ class ReportService {
     buffer.writeln();
     return buffer.toString();
   }
+}
+
+class _ExportContext {
+  final User user;
+  final List<UserGoal> goals;
+  final UserGoal activeGoal;
+  final List<Day> days;
+
+  _ExportContext({
+    required this.user,
+    required this.goals,
+    required this.activeGoal,
+    required this.days,
+  });
 }

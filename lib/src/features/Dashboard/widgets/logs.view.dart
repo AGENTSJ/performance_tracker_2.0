@@ -1,300 +1,282 @@
-// widgets/log_view_widget.dart
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/models/log.model.dart';
 import 'package:performance_tracker/core/services/log.service.dart';
 
-class LogViewWidget extends StatefulWidget {
-  final LogService logService = locator<LogService>();
+/// The app's logs, newest first, with a level filter. A sliver, so it can sit
+/// in a [CustomScrollView] under other content and build its rows lazily.
+class LogsSliver extends StatefulWidget {
+  /// Shows only this entity's logs; null shows all of them.
   final String? filterByEntityId;
 
-  LogViewWidget({
-    Key? key,
-    this.filterByEntityId,
-  }) : super(key: key);
+  const LogsSliver({super.key, this.filterByEntityId});
 
   @override
-  State<LogViewWidget> createState() => _LogViewWidgetState();
+  State<LogsSliver> createState() => _LogsSliverState();
 }
 
-class _LogViewWidgetState extends State<LogViewWidget> {
+class _LogsSliverState extends State<LogsSliver> {
+  final LogService logService = locator<LogService>();
   String _selectedLevel = 'all';
-  final List<String> _levels = ['all', 'info', 'success', 'warning', 'error'];
+  static const _levels = ['all', 'info', 'success', 'warning', 'error'];
 
-  void _refresh() {
-    setState(() {});
+  List<LogModel> _logs() {
+    var logs = widget.filterByEntityId != null
+        ? logService.getLogsByEntityId(widget.filterByEntityId!)
+        : logService.getAllLogs();
+    if (_selectedLevel != 'all') {
+      logs = logs.where((log) => log.level == _selectedLevel).toList();
+    }
+    return logs;
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final logs = _logs();
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(child: _header()),
+        SliverToBoxAdapter(child: _levelFilter()),
+        SliverToBoxAdapter(child: SizedBox(height: 10.h)),
+        if (logs.isEmpty)
+          SliverToBoxAdapter(child: _emptyState())
+        else
+          SliverList.separated(
+            itemCount: logs.length,
+            separatorBuilder: (_, __) => SizedBox(height: 6.h),
+            itemBuilder: (context, i) => _LogTile(log: logs[i]),
+          ),
+      ],
+    );
+  }
+
+  Widget _header() {
+    return Row(
       children: [
-        // Header
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 widget.filterByEntityId != null
-                    ? 'Logs - ${widget.filterByEntityId}'
-                    : 'All Logs',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+                    ? 'Logs · ${widget.filterByEntityId}'
+                    : 'Activity logs',
+                style: TextStyle(
+                  fontSize: 15.sp,
+                  fontWeight: FontWeight.w700,
+                  color: TEXT_PRIMARY,
                 ),
               ),
-              Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.refresh),
-                    onPressed: _refresh,
-                    tooltip: 'Refresh logs',
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () {
-                      _showClearDialog();
-                    },
-                    tooltip: 'Clear all logs',
-                  ),
-                ],
+              SizedBox(height: 2.h),
+              Text(
+                'Kept for ${LogService.retention.inDays} days',
+                style: TextStyle(fontSize: 11.sp, color: TEXT_SECONDARY),
               ),
             ],
           ),
         ),
-
-        // Level Filter
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: _levels.map((level) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    checkmarkColor: TEXT_PRIMARY,
-                    backgroundColor: SURFACE,
-                    selectedColor: SURFACE,
-                    label: Text(level.toUpperCase(),style: TextStyle(color: TEXT_PRIMARY),),
-                    selected: _selectedLevel == level,
-                    onSelected: (selected) {
-                      setState(() {
-                        _selectedLevel = selected ? level : 'all';
-                      });
-                    },
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
+        IconButton(
+          icon: Icon(Icons.refresh_rounded, color: TEXT_SECONDARY),
+          onPressed: () => setState(() {}),
+          tooltip: 'Refresh logs',
         ),
-
-        const SizedBox(height: 12),
-
-        // Logs List
-        Expanded(
-          child: _buildLogsList(),
+        IconButton(
+          icon: Icon(Icons.delete_sweep_outlined, color: TEXT_SECONDARY),
+          onPressed: _showClearDialog,
+          tooltip: 'Clear logs',
         ),
       ],
     );
   }
 
-  Widget _buildLogsList() {
-    List<LogModel> logs;
-
-    if (widget.filterByEntityId != null) {
-      logs = widget.logService.getLogsByEntityId(widget.filterByEntityId!);
-    } else {
-      logs = widget.logService.getAllLogs();
-    }
-
-    if (_selectedLevel != 'all') {
-      logs = logs.where((log) => log.level == _selectedLevel).toList();
-    }
-
-    if (logs.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.info_outline,
-              size: 48,
-              color: TEXT_TERTIARY,
+  Widget _levelFilter() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final level in _levels)
+            Padding(
+              padding: EdgeInsets.only(right: 6.w),
+              child: _levelChip(level),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'No logs yet',
-              style: TextStyle(
-                color: TEXT_TERTIARY,
-                fontSize: 16,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: logs.length,
-      itemBuilder: (context, index) {
-        final log = logs[index];
-        return _LogTile(log: log);
-      },
+        ],
+      ),
     );
   }
 
-  void _showClearDialog() async {
-    var val = await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear Logs'),
-        content: const Text('Are you sure you want to clear all logs?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+  Widget _levelChip(String level) {
+    final selected = _selectedLevel == level;
+    final color = level == 'all' ? PRIMARY : _levelColor(level);
+    return GestureDetector(
+      onTap: () => setState(() => _selectedLevel = level),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+        decoration: BoxDecoration(
+          color: selected ? color.withValues(alpha: 0.14) : SURFACE2,
+          borderRadius: BorderRadius.circular(20.r),
+          border: Border.all(color: selected ? color : BORDER_PRIMARY),
+        ),
+        child: Text(
+          level[0].toUpperCase() + level.substring(1),
+          style: TextStyle(
+            fontSize: 12.sp,
+            fontWeight: FontWeight.w600,
+            color: selected ? color : TEXT_SECONDARY,
           ),
-          TextButton(
-            onPressed: () {
-              widget.logService.removeLogsByEntityId('AI');
-              Navigator.pop(context,true);
-            },
-            child: const Text('Clear', style: TextStyle(color: Colors.red)),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptyState() {
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 40.h),
+      child: Column(
+        children: [
+          Icon(Icons.receipt_long_outlined, size: 40.sp, color: TEXT_TERTIARY),
+          SizedBox(height: 10.h),
+          Text(
+            _selectedLevel == 'all'
+                ? 'No logs yet'
+                : 'No $_selectedLevel logs',
+            style: TextStyle(color: TEXT_TERTIARY, fontSize: 13.sp),
           ),
         ],
       ),
     );
-    if(val!=null && val)
-    {
-      _refresh();
+  }
+
+  void _showClearDialog() async {
+    final clear = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: CONT_BACKGROUND,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text('Clear logs', style: TextStyle(color: TEXT_PRIMARY)),
+        content: Text(
+          'Are you sure you want to clear all logs?',
+          style: TextStyle(color: TEXT_SECONDARY, fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text('Clear', style: TextStyle(color: ACCENT)),
+          ),
+        ],
+      ),
+    );
+    if (clear != true) return;
+    if (widget.filterByEntityId != null) {
+      await logService.removeLogsByEntityId(widget.filterByEntityId!);
+    } else {
+      await logService.clearAllLogs();
     }
+    if (mounted) setState(() {});
+  }
+}
+
+Color _levelColor(String level) {
+  switch (level) {
+    case 'success':
+      return Colors.green;
+    case 'warning':
+      return Colors.orange;
+    case 'error':
+      return Colors.red;
+    case 'info':
+    default:
+      return Colors.blue;
   }
 }
 
 class _LogTile extends StatelessWidget {
   final LogModel log;
 
-  const _LogTile({Key? key, required this.log}) : super(key: key);
+  const _LogTile({required this.log});
 
-  Color _getLevelColor() {
+  IconData _levelIcon() {
     switch (log.level) {
       case 'success':
-        return Colors.green;
+        return Icons.check_circle_outline_rounded;
       case 'warning':
-        return Colors.orange;
+        return Icons.warning_amber_rounded;
       case 'error':
-        return Colors.red;
+        return Icons.error_outline_rounded;
       case 'info':
       default:
-        return Colors.blue;
-    }
-  }
-
-  IconData _getLevelIcon() {
-    switch (log.level) {
-      case 'success':
-        return Icons.check_circle_outline;
-      case 'warning':
-        return Icons.warning_outlined;
-      case 'error':
-        return Icons.error_outline;
-      case 'info':
-      default:
-        return Icons.info_outline;
+        return Icons.info_outline_rounded;
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final color = _getLevelColor();
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      color: SURFACE,
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(
-              _getLevelIcon(),
-              color: color,
-              size: 20,
+    final color = _levelColor(log.level);
+    return Container(
+      decoration: BoxDecoration(
+        color: SURFACE2,
+        borderRadius: BorderRadius.circular(10.r),
+        border: Border.all(color: BORDER_PRIMARY),
+      ),
+      padding: EdgeInsets.all(10.r),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: EdgeInsets.all(6.r),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: color.withOpacity(0.2),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          log.level.toUpperCase(),
-                          style: TextStyle(
-                            color: color,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+            child: Icon(_levelIcon(), color: color, size: 15.sp),
+          ),
+          SizedBox(width: 10.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      log.level.toUpperCase(),
+                      style: TextStyle(
+                        color: color,
+                        fontSize: 10.sp,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.4,
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        log.entityId,
-                        style: TextStyle(
-                          color: TEXT_SECONDARY,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    log.message,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      height: 1.4,
                     ),
+                    SizedBox(width: 6.w),
+                    Text(
+                      log.entityId,
+                      style: TextStyle(color: TEXT_SECONDARY, fontSize: 10.sp),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${log.formattedDate}  ${log.formattedTime}',
+                      style: TextStyle(color: TEXT_TERTIARY, fontSize: 10.sp),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 4.h),
+                Text(
+                  log.message,
+                  style: TextStyle(
+                    fontSize: 13.sp,
+                    height: 1.35,
+                    color: TEXT_PRIMARY,
                   ),
-                  const SizedBox(height: 6),
-                  Row(
-                    children: [
-                      Text(
-                        log.formattedDate,
-                        style: TextStyle(
-                          color: TEXT_TERTIARY,
-                          fontSize: 11,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        log.formattedTime,
-                        style: TextStyle(
-                          color: TEXT_TERTIARY,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

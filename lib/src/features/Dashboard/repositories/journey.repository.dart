@@ -1,40 +1,62 @@
-import 'package:hive/hive.dart';
-import 'package:performance_tracker/db.dart';
+import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/src/features/Dashboard/models/journey.model.dart';
 
+/// Journeys: `/journey-and-goals/journeys`. Progress is computed by the
+/// backend on every read.
 class JourneyRepository {
-  final _journeyBox = Hive.box<Journey>(Collections.journey.value);
+  final _api = locator<ApiClient>();
 
-  Journey? getCurrentJourneyData() {
-    Journey? selectedJourney;
-    for (var journey in _journeyBox.values) {
-      if (journey.status == JourneyStatus.onProgress) {
-        selectedJourney = journey;
-        break;
-      }
-    }
-    return selectedJourney;
+  /// The ongoing journey, or null.
+  Future<Journey?> getActiveJourney() async {
+    final data = await _api.get('/journey-and-goals/journeys/active');
+    return data == null ? null : Journey.fromApi(data as Map<String, dynamic>);
   }
 
-  Future<int> addJourney(Journey journey) async {
-    return await _journeyBox.add(journey);
+  /// All journeys, most recently started first.
+  Future<List<Journey>> getAllJourneys() async {
+    final data = await _api.get('/journey-and-goals/journeys');
+    return asJsonList(data).map(Journey.fromApi).toList();
   }
 
-  Future<void> updateJourney(int key, Journey journey) async {
-    await _journeyBox.put(key, journey);
+  /// Starts a journey on [startDate] against the active goal.
+  Future<Journey> startJourney(DateTime startDate) async {
+    final data = await _api.post('/journey-and-goals/journeys', {
+      'startDate': apiDate(startDate),
+    });
+    return Journey.fromApi(data as Map<String, dynamic>);
   }
 
-  Future<void> deleteJourney(int key) async {
-    await _journeyBox.delete(key);
+  /// Syncs [stepsByDate] and returns the ongoing journey with fresh progress.
+  Future<Journey> logJourney(Map<DateTime, int> stepsByDate) async {
+    final data = await _api.post('/journey-and-goals/journeys/active/log', {
+      'days': [
+        for (final e in stepsByDate.entries)
+          {'date': apiDate(e.key), 'steps': e.value},
+      ],
+    });
+    return Journey.fromApi(data as Map<String, dynamic>);
   }
 
-  List<Journey> getALLJourney()
-  {
-    return _journeyBox.values.toList();
+  /// Ends the journey as failed.
+  Future<Journey> stopJourney(int id, DateTime tillDate, String reason) async {
+    final data = await _api.post('/journey-and-goals/journeys/$id/stop', {
+      'tillDate': apiDate(tillDate),
+      'stoppingReason': reason.trim(),
+    });
+    return Journey.fromApi(data as Map<String, dynamic>);
   }
 
-  clearAll()async
-  {
-    _journeyBox.clear();
+  /// Ends the journey as succeeded.
+  Future<Journey> completeJourney(int id, DateTime tillDate) async {
+    final data = await _api.post('/journey-and-goals/journeys/$id/complete', {
+      'tillDate': apiDate(tillDate),
+    });
+    return Journey.fromApi(data as Map<String, dynamic>);
+  }
+
+  /// Removes an ended journey.
+  Future<void> deleteJourney(int id) async {
+    await _api.delete('/journey-and-goals/journeys/$id');
   }
 }

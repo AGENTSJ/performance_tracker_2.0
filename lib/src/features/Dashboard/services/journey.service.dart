@@ -1,57 +1,73 @@
 import 'package:flutter/material.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/models/userGoal.model.dart';
-import 'package:performance_tracker/core/services/userGoals.service.dart';
 import 'package:performance_tracker/src/features/Dashboard/models/journey.model.dart';
 import 'package:performance_tracker/src/features/Dashboard/repositories/journey.repository.dart';
-class JourneyBadge
-{
+import 'package:performance_tracker/src/features/Dashboard/services/health.service.dart';
+
+class JourneyBadge {
   String title;
   Image badgeImage;
   JourneyBadge({required this.title, required this.badgeImage});
 }
+
+/// Journeys, stored by the backend, which also computes their progress from
+/// the logged days and synced steps.
 class JourneyService {
-  final  _journeyRepo = locator<JourneyRepository>();
-  final _goalService = locator<UserGoalsService>();
+  final _journeyRepo = locator<JourneyRepository>();
+  final _healthService = locator<HealthService>();
   final beginnerBadge = JourneyBadge(title: "Beginner", badgeImage: Image.asset("assets/1Badge.png",));
   final proBadge = JourneyBadge(title: "Pro", badgeImage: Image.asset("assets/2Badge.png",));
   final advancedBadge = JourneyBadge(title: "Advanced", badgeImage: Image.asset("assets/3Badge.png",));
   final conquerBadge = JourneyBadge(title: "Conquer", badgeImage: Image.asset("assets/4Badge.png",));
-  
-  Journey? getActiveJourney() {
-    return _journeyRepo.getCurrentJourneyData();
+
+  /// Fires with the ongoing journey whenever it is loaded or changes.
+  final ValueNotifier<Journey?> activeJourneyNotifier = ValueNotifier(null);
+
+  /// The ongoing journey, or null.
+  Future<Journey?> getActiveJourney() async {
+    final journey = await _journeyRepo.getActiveJourney();
+    activeJourneyNotifier.value = journey;
+    return journey;
   }
 
-  /// The goal [journey] is measured against: the goal it references, or for
-  /// journeys from before goal periods, the goals saved with its user copy.
-  UserGoal getJourneyGoal(Journey journey) {
-    final id = journey.goalId;
-    final goal = id == null ? null : _goalService.getGoalById(id);
-    if (goal != null) return goal;
-    final legacy = journey.userAtStart.userGoals;
-    return UserGoal(
-      startDate: journey.startDate,
-      isActive: false,
-      stepGoal: legacy.stepGoal,
-      targetWeight: legacy.targetWeight,
-      caloricChangeGoal: legacy.caloricChangeGoal,
-    );
-  }
-  
-  Future<int> createJourney(Journey journey) async {
-    return _journeyRepo.addJourney(journey);
+  /// Syncs recent steps from the device and returns the ongoing journey with
+  /// fresh progress, or null when no journey is ongoing.
+  Future<Journey?> refreshActiveJourney() async {
+    await _healthService.syncRecentSteps();
+    return getActiveJourney();
   }
 
-  updateJourney(Journey journey) async {
-    journey.lastUpdated = DateTime.now();
-    return _journeyRepo.updateJourney(journey.key,journey);
+  /// The goal [journey] is measured against.
+  UserGoal getJourneyGoal(Journey journey) => journey.goal;
+
+  /// Starts a journey today against the active goal.
+  Future<Journey> startJourney({DateTime? startDate}) async {
+    final journey = await _journeyRepo.startJourney(startDate ?? DateTime.now());
+    activeJourneyNotifier.value = journey;
+    return journey;
   }
 
-  deleteJourney(int journeyId) async {
-    return _journeyRepo.deleteJourney(journeyId);
+  /// Ends [journey] today as failed, with the user's [reason].
+  Future<Journey> stopJourney(Journey journey, String reason) async {
+    final ended = await _journeyRepo.stopJourney(journey.id, DateTime.now(), reason);
+    activeJourneyNotifier.value = null;
+    return ended;
   }
 
-  getBadge(double percentageCompleted)
+  /// Ends [journey] today as completed.
+  Future<Journey> completeJourney(Journey journey) async {
+    final ended = await _journeyRepo.completeJourney(journey.id, DateTime.now());
+    activeJourneyNotifier.value = null;
+    return ended;
+  }
+
+  /// Removes an ended journey.
+  Future<void> deleteJourney(Journey journey) async {
+    await _journeyRepo.deleteJourney(journey.id);
+  }
+
+  JourneyBadge? getBadge(double percentageCompleted)
   {
     if(percentageCompleted>=0 && percentageCompleted<25)
     {
@@ -69,14 +85,14 @@ class JourneyService {
     {
       return conquerBadge;
     }
+    return null;
   }
 
-  List<Journey> getAllJourney()
-  {
-    return _journeyRepo.getALLJourney();
-  }
-  clearAll()async
-  {
-    await _journeyRepo.clearAll();
+  /// All journeys, most recently started first.
+  Future<List<Journey>> getAllJourney() => _journeyRepo.getAllJourneys();
+
+  /// Forgets the cached journey (on sign-out).
+  void invalidate() {
+    activeJourneyNotifier.value = null;
   }
 }

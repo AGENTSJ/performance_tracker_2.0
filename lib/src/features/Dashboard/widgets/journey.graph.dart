@@ -13,6 +13,8 @@ import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/core/services/day.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 
 class JourneyGraph extends StatefulWidget {
   final Journey journey;
@@ -39,6 +41,8 @@ class _JourneyGraphState extends State<JourneyGraph> {
   double widthPerPoint = 70;
   double maxY = 0;
   JourneyMode mode = JourneyMode.cut;
+  bool _loading = true;
+  Object? _error;
 
   @override
   void initState() {
@@ -47,29 +51,41 @@ class _JourneyGraphState extends State<JourneyGraph> {
   }
 
   Future<void> _setUpUi() async {
-    user = await userService.getUserData();
-    // The journey's mode is fixed by the user's goal when it started.
-    // Every calculation uses the goal the journey was started with.
-    goal = journeyService.getJourneyGoal(widget.journey);
-    mode = goalService.getJourneyMode(widget.journey.userAtStart, goal!);
-    await _setUpGraphData();
-    if (mounted) setState(() {});
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      user = await userService.getUserData();
+      // Every calculation uses the goal the journey was started with; the
+      // mode is the one the backend measures the journey in.
+      goal = journeyService.getJourneyGoal(widget.journey);
+      mode =
+          widget.journey.progress.mode ??
+          goalService.getJourneyMode(user!, goal!);
+      await _setUpGraphData();
+    } catch (e) {
+      _error = e;
+    }
+    if (mounted) setState(() => _loading = false);
   }
-  _DataRepresentation _getCaloriesAndStepDataByLog(Day day , JourneyLog log)
+
+  _DataRepresentation _getCaloriesAndStepData(Day day)
   {
     final calories = dayService.getDaysCalories(day);
-    // Maintenance for that day, using the user as logged on that day.
-    final maintenance = dayService.getMaintenanceCalories(day, log.userAtDay);
+    // Maintenance for that day, with the user's current body.
+    final maintenance = dayService.getMaintenanceCalories(day, user!);
+    final changeGoal = goal!.caloricChangeGoal == 0 ? 1 : goal!.caloricChangeGoal;
     double calorieChange = 0;
     double calorieChangePercentage;
     switch (mode) {
       case JourneyMode.cut:
         calorieChange = maintenance - calories.calories;
-        calorieChangePercentage = (calorieChange / goal!.caloricChangeGoal)*100;
+        calorieChangePercentage = (calorieChange / changeGoal)*100;
         break;
       case JourneyMode.bulk:
         calorieChange = calories.calories - maintenance;
-        calorieChangePercentage = (calorieChange / goal!.caloricChangeGoal)*100;
+        calorieChangePercentage = (calorieChange / changeGoal)*100;
         break;
       case JourneyMode.maintenance:
         // Closer to 0 is better: how far the day strayed from maintenance.
@@ -79,20 +95,31 @@ class _JourneyGraphState extends State<JourneyGraph> {
         break;
     }
 
-    var stepChangeGoalPerentage = ((day.activity?.steps ?? 0) / goal!.stepGoal)*100;
+    final stepGoal = goal!.stepGoal == 0 ? 1 : goal!.stepGoal;
+    var stepChangeGoalPerentage = ((day.activity?.steps ?? 0) / stepGoal)*100;
     return _DataRepresentation(calorieGraphValue: clampPercent(calorieChangePercentage), stepGraphValue: clampPercent(stepChangeGoalPerentage), caloriePercentage: calorieChangePercentage.round().toDouble(), stepsPercentage: stepChangeGoalPerentage.round().toDouble(),calorieChange: calorieChange.round().toDouble());
   }
+  /// Loads the journey's logged days (days with food, as the backend counts
+  /// them) and builds one bar group per day.
   Future<void> _setUpGraphData() async {
-    final count = widget.journey.logs.length;
+    final today = DateTime.now();
+    final end = widget.journey.tillDate ?? DateTime(today.year, today.month, today.day);
+    var start = widget.journey.startDate;
+    // The days API takes at most 366 days; show the most recent ones.
+    final earliest = DateTime(end.year, end.month, end.day - 365);
+    if (start.isBefore(earliest)) start = earliest;
+    final loaded = end.isBefore(start)
+        ? <Day>[]
+        : await dayService.getDaysInRange(start, end);
+
+    days = [];
+    barGroups.clear();
     barMetaData = [];
-    
-    for (int i = 0; i < count; i++) {
-      final log = widget.journey.logs[i];
-      final day = log.dateKey == null ? null : dayService.getDayByDateKey(log.dateKey!);
-      // Days are only stored once food is logged, so a log may have no day.
-      if (day == null) continue;
+    maxY = 0;
+    for (final day in loaded) {
+      if (!dayService.hasFood(day)) continue;
       days.add(day);
-      var data = _getCaloriesAndStepDataByLog(day, log);
+      var data = _getCaloriesAndStepData(day);
       barMetaData.add(data);
       maxY = max(
         maxY,
@@ -127,6 +154,16 @@ class _JourneyGraphState extends State<JourneyGraph> {
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return SizedBox(height: 200.h, width: 300.w, child: const Center(child: LoadingPage()));
+    }
+    if (_error != null) {
+      return SizedBox(
+        height: 220.h,
+        width: 300.w,
+        child: ErrorRetryView(error: _error!, onRetry: _setUpUi),
+      );
+    }
     if (barGroups.isEmpty) {
       return SizedBox(
         height: 200.h,

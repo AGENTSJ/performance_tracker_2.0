@@ -7,6 +7,7 @@ import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/fatigue.service.dart';
+import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 
 class ProgressChart extends StatefulWidget {
   final WorkSet set;
@@ -24,7 +25,7 @@ class ProgressChart extends StatefulWidget {
 
 class ProgressChartState extends State<ProgressChart> {
   var commonService = locator<CommonService>();
-  final _fatigueService = locator<FatigueService>();
+  final _workoutService = locator<WorkoutService>();
 
   /// Horizontal space allocated per attempt. The plot grows wider than the
   /// viewport when there are many points, and the user scrolls through them
@@ -71,7 +72,12 @@ class ProgressChartState extends State<ProgressChart> {
   void _buildData() {
     dataPoints = [];
     _fatigue = [];
-    final fatigue = _fatigueService.calculator();
+    // The details page only opens on loaded workouts, so the cache is warm;
+    // fall back to this workout alone if it isn't.
+    final fatigue = FatigueCalculator(
+      _workoutService.cachedWorkouts ?? [widget.workout],
+      commonService.getDateKey,
+    );
     for (var i = 0; i < widget.set.history.length; i++) {
       final entry = widget.set.history[i];
       final context = fatigue.contextFor(entry, widget.workout);

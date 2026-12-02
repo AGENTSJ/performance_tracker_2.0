@@ -4,6 +4,7 @@ import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/services/key.service.dart';
 import 'package:performance_tracker/core/services/log.service.dart';
 import 'package:performance_tracker/core/services/rest.service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:performance_tracker/src/features/Coach/models/AiResponse.model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -52,7 +53,25 @@ class AiService {
 
   AiService() {
     setModels();
+    _loadSelectedModels();
   }
+
+  /// The selected chat/food model and act model, for screens that show them.
+  /// They follow every change, wherever it's made.
+  final ValueNotifier<String> selectedModelNotifier = ValueNotifier(
+    defaultModel,
+  );
+  final ValueNotifier<String> selectedActModelNotifier = ValueNotifier(
+    defaultModel,
+  );
+
+  Future<void> _loadSelectedModels() async {
+    selectedModelNotifier.value = await getSelectedModel();
+    selectedActModelNotifier.value = await getSelectedActModel();
+  }
+
+  /// [model] ("models/gemini-2.0-flash") without the "models/" prefix.
+  static String modelLabel(String model) => model.replaceFirst('models/', '');
 
   /// The currently selected Gemini model name, or [defaultModel] if none set.
   Future<String> getSelectedModel() async {
@@ -63,6 +82,7 @@ class AiService {
   Future<void> setSelectedModel(String modelName) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keySelectedModel, modelName);
+    selectedModelNotifier.value = modelName;
   }
 
   /// The model used for coach "act" (advice application), or [defaultModel].
@@ -74,6 +94,7 @@ class AiService {
   Future<void> setSelectedActModel(String modelName) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keySelectedActModel, modelName);
+    selectedActModelNotifier.value = modelName;
   }
 
   /// Fetches the Gemini models available for the configured API key, keeping
@@ -124,7 +145,78 @@ class AiService {
     };
   }
 
+  /// Retry policy for every AI call: when the endpoint rejects the request
+  /// (non-200), the connection fails, or the body can't be parsed, the call is
+  /// retried up to [maxRetries] times, [retryDelay] apart, before giving up.
+  static const int maxRetries = 10;
+  static const Duration retryDelay = Duration(seconds: 5);
+
+  /// Runs [attempt] until it succeeds or [maxRetries] retries are used up.
+  /// Stops early (returning a failed response) if [cancelToken] is cancelled.
+  Future<AiResponse> _withRetry(
+    String label,
+    Future<AiResponse> Function() attempt, {
+    CancelToken? cancelToken,
+  }) async {
+    var result = AiResponse(message: '', success: false, responseEnded: true);
+    for (var retry = 0; retry <= maxRetries; retry++) {
+      if (retry > 0) {
+        _logService.addWarningLog(
+          logKey,
+          "$label failed, retry $retry/$maxRetries in ${retryDelay.inSeconds}s",
+        );
+        await _delayUnlessCancelled(retryDelay, cancelToken);
+      }
+      if (cancelToken?.isCancelled == true) {
+        _logService.addInfoLog(logKey, "$label cancelled");
+        return AiResponse(message: '', success: false, responseEnded: true);
+      }
+      result = await attempt();
+      if (result.success) return result;
+    }
+    _logService.addErrorLog(
+      logKey,
+      "$label giving up after $maxRetries retries",
+    );
+    return result;
+  }
+
+  /// Waits [duration], returning early if [cancelToken] gets cancelled.
+  Future<void> _delayUnlessCancelled(
+    Duration duration,
+    CancelToken? cancelToken,
+  ) async {
+    if (cancelToken == null) return Future.delayed(duration);
+    const step = Duration(milliseconds: 200);
+    var waited = Duration.zero;
+    while (waited < duration && !cancelToken.isCancelled) {
+      await Future.delayed(step);
+      waited += step;
+    }
+  }
+
+  /// Non-streaming `generateContent` call, retried per [maxRetries] /
+  /// [retryDelay]. Pass a [cancelToken] to stop retrying early.
   Future<AiResponse> getResponse(
+    String promt,
+    String? instructions, {
+    Models modelType = Models.Flash,
+    String? modelName,
+    CancelToken? cancelToken,
+  }) {
+    return _withRetry(
+      "Req ${modelName ?? modelType.toString()}",
+      () => _getResponseOnce(
+        promt,
+        instructions,
+        modelType: modelType,
+        modelName: modelName,
+      ),
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<AiResponse> _getResponseOnce(
     String promt,
     String? instructions, {
     Models modelType = Models.Flash,
@@ -235,11 +327,12 @@ class AiService {
           "Stream status ${response.statusCode}, falling back",
         );
         client.close();
-        return getResponse(
+        return await getResponse(
           promt,
           instructions,
           modelType: modelType,
           modelName: modelName,
+          cancelToken: cancelToken,
         );
       }
 
@@ -316,11 +409,12 @@ class AiService {
       if (cancelToken?.isCancelled == true) {
         return AiResponse(message: '', success: false, responseEnded: true);
       }
-      return getResponse(
+      return await getResponse(
         promt,
         instructions,
         modelType: modelType,
         modelName: modelName,
+        cancelToken: cancelToken,
       );
     } finally {
       cancelToken?.onCancel = null;
@@ -369,7 +463,11 @@ class AiService {
           "Stream status ${response.statusCode}, falling back",
         );
         client.close();
-        return getResponse2(content, modelType: modelType);
+        return await getResponse2(
+          content,
+          modelType: modelType,
+          cancelToken: cancelToken,
+        );
       }
 
       final answerBuffer = StringBuffer();
@@ -444,14 +542,32 @@ class AiService {
       if (cancelToken?.isCancelled == true) {
         return AiResponse(message: '', success: false, responseEnded: true);
       }
-      return getResponse2(content, modelType: modelType);
+      return await getResponse2(
+        content,
+        modelType: modelType,
+        cancelToken: cancelToken,
+      );
     } finally {
       cancelToken?.onCancel = null;
       client.close();
     }
   }
 
+  /// Non-streaming conversation call, retried per [maxRetries] /
+  /// [retryDelay]. Pass a [cancelToken] to stop retrying early.
   Future<AiResponse> getResponse2(
+    AiChatContent content, {
+    Models modelType = Models.Flash,
+    CancelToken? cancelToken,
+  }) {
+    return _withRetry(
+      "Req ${modelType.toString()}",
+      () => _getResponse2Once(content, modelType: modelType),
+      cancelToken: cancelToken,
+    );
+  }
+
+  Future<AiResponse> _getResponse2Once(
     AiChatContent content, {
     Models modelType = Models.Flash,
   }) async {
@@ -498,14 +614,35 @@ class AiService {
     );
     _logService.addInfoLog(logKey, "Send Stream Req gemini-2.5-flash");
 
-    final request = http.Request('POST', uri)
-      ..headers['Content-Type'] = 'application/json'
-      ..headers['x-goog-api-key'] = API_KEY
-      ..body = test;
+    // A Request can only be sent once, so build a fresh one per attempt and
+    // retry (per [maxRetries] / [retryDelay]) until the endpoint accepts it.
+    http.StreamedResponse? response;
+    for (var retry = 0; retry <= maxRetries; retry++) {
+      if (retry > 0) {
+        _logService.addWarningLog(
+          logKey,
+          "Stream req failed, retry $retry/$maxRetries in ${retryDelay.inSeconds}s",
+        );
+        await Future.delayed(retryDelay);
+      }
+      try {
+        final request = http.Request('POST', uri)
+          ..headers['Content-Type'] = 'application/json'
+          ..headers['x-goog-api-key'] = API_KEY
+          ..body = test;
+        response = await request.send();
+        if (response.statusCode == 200) break;
+        _logService.addWarningLog(
+          logKey,
+          "Stream status ${response.statusCode}",
+        );
+      } catch (e) {
+        response = null;
+        _logService.addErrorLog(logKey, "Stream error ${e.toString()}");
+      }
+    }
 
-    final response = await request.send();
-
-    if (response.statusCode == 200) {
+    if (response != null && response.statusCode == 200) {
       // Handle streaming SSE
       response.stream
           .transform(utf8.decoder)
@@ -539,6 +676,10 @@ class AiService {
           );
       return controller;
     } else {
+      _logService.addErrorLog(
+        logKey,
+        "Stream req giving up after $maxRetries retries",
+      );
       return null;
     }
   }

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/constants.dart';
+import 'package:performance_tracker/src/features/Dashboard/models/journey.model.dart';
 import 'package:performance_tracker/src/features/Workout/models/advice.model.dart';
 import 'package:performance_tracker/src/features/Coach/repositories/conversation.respository.dart';
 import 'package:performance_tracker/src/features/Workout/services/advice.service.dart';
@@ -70,7 +72,7 @@ class TrainerAgentService {
   bool get isResponding => chatProgress.value.isResponding;
 
   Future<String> getPerformanceContext(DateTime? summaryFromDate) async {
-    var routines = _routineService.getAllCustomRoutines();
+    var routines = await _routineService.getAllCustomRoutines(refresh: true);
     var summary = "";
     List<Future<Report>> futures = [];
     print("getting performance context");
@@ -87,23 +89,20 @@ class TrainerAgentService {
   }
 
   Future<String> getAdviceContext() async {
-    var advices = _advService.fetchAllAdvices();
+    var advices = await _advService.fetchAdvices(refresh: true);
     String worked = "";
     String notWorked = "";
     String ongoing = "";
-    for (var advSet in advices) {
-      for (var adv in advSet.advices) {
-        String advRep =
-            "Title:${adv.title}\nConditions why this advice was given : ${adv.conditions}\nWhat did user observed : ${adv.adviceDesc}\n\n";
-        if (advSet.type == AdviceStatus.worked) {
+    for (var adv in advices) {
+      String advRep =
+          "Title:${adv.title}\nCategory: ${adv.category.displayName}\nConditions why this advice was given : ${adv.conditions}\nWhat did user observed : ${adv.adviceDesc}\n\n";
+      switch (adv.status) {
+        case AdviceStatus.worked:
           worked += advRep;
-        }
-        if (advSet.type == AdviceStatus.notWorked) {
+        case AdviceStatus.notWorked:
           notWorked += advRep;
-        }
-        if (advSet.type == AdviceStatus.worked) {
+        case AdviceStatus.onGoing:
           ongoing += advRep;
-        }
       }
     }
     var advString =
@@ -112,23 +111,37 @@ class TrainerAgentService {
   }
 
   Future<String> getJourneyContext() async {
-    var journey = _journeyService.getActiveJourney();
-    if(journey==null)
-    {
+    var journey = await _journeyService.getActiveJourney();
+    if (journey == null) {
       return "No active journey";
     }
     var goal = _journeyService.getJourneyGoal(journey);
-    var caloriesTotal =
-        (journey.userAtStart.weight - goal.targetWeight).abs() *
-        7700;
+    var progress = journey.progress;
+    var startDate = _commonService.getDateString(journey.startDate);
+    var startWeight = journey.startWeight;
+
+    if (progress.mode == JourneyMode.maintenance) {
+      var adhered = progress.adheredDays ?? 0;
+      var percent = _commonService
+          .getPercentage(MAINTENANCE_JOURNEY_DAYS.toDouble(), adhered.toDouble())
+          .roundToDouble()
+          .clamp(0, 100);
+      return "Active journey data of user : maintenance journey started $startDate. "
+          "Goal: stay within $MAINTENANCE_ADHERENCE_TOLERANCE_PERCENT% of maintenance calories for $MAINTENANCE_JOURNEY_DAYS days and walk ${goal.stepGoal} steps a day. "
+          "Days logged: ${progress.loggedDays}, days on track: $adhered, steps walked: ${progress.stepsWalked}, journey completed $percent%";
+    }
+
+    if (startWeight == null || goal.caloricChangeGoal == 0) {
+      return "Active journey data of user : started $startDate, target weight ${goal.targetWeight}kg, step goal ${goal.stepGoal} a day. "
+          "Days logged: ${progress.loggedDays}, steps walked: ${progress.stepsWalked}";
+    }
+    var caloriesTotal = (startWeight - goal.targetWeight).abs() * CALORIES_IN_1KG_FAT;
+    var achieved = journey.caloriesChangeAchieved;
     var estimatedDays =
-        ((caloriesTotal - journey.caloriesChangeAchieved) /
-                goal.caloricChangeGoal)
-            .round()
-            .abs();
+        ((caloriesTotal - achieved) / goal.caloricChangeGoal).round().abs();
     var stepsTotal = estimatedDays * goal.stepGoal;
     var caloriesAchievePercent = _commonService
-        .getPercentage(caloriesTotal, journey.caloriesChangeAchieved)
+        .getPercentage(caloriesTotal, achieved)
         .roundToDouble()
         .clamp(0, 100);
     var stepAchievePercent = _commonService
@@ -138,7 +151,7 @@ class TrainerAgentService {
     var journeyCompleted = (caloriesAchievePercent + stepAchievePercent) / 2;
 
     var journeyContext =
-        "Active journey data of use if any : Start date : ${_commonService.getDateString(journey.startDate)}\n User is supposed to burn a amount of calories and walk certain steps for the completion of journey percentage of calorie goal achieved  = $caloriesAchievePercent percentage of steps achieved $stepAchievePercent total journey completed $journeyCompleted";
+        "Active journey data of user : ${progress.mode?.name ?? ''} journey from ${startWeight}kg to ${goal.targetWeight}kg, Start date : $startDate\n User is supposed to burn a amount of calories and walk certain steps for the completion of journey percentage of calorie goal achieved  = $caloriesAchievePercent percentage of steps achieved $stepAchievePercent total journey completed $journeyCompleted. Days logged: ${progress.loggedDays}";
 
     return journeyContext;
   }
@@ -250,7 +263,7 @@ class TrainerAgentService {
           parts: [
             ChatPart(
               text:
-                  '''Your role is of an Training coach\nplatform provides\n\t1 calorie tracking\n\t2 workout creation and progress tracking reps and sets\n\t3 activity tracking\nYour context\n\t1 Workout Context : $workoutContext\n\t2 Physique & Nutrition Context : $nutritionNdBodyContext\n\t3 Journey context : $journeyContext\n\t3 Advice context : $advContext\nYou have 2 modes\n\t1 Advice mode\n\t\tin this mode you are taking big responsibility you must carefully take in all information form user and provide Quantitative advices,\n\t\tas this is a fitness platform your advices such be such , and the platform must support these advices ,DO NOT GIVE advices for the sake of giving advice,\n\t\tsince these advices determine users progress , at the same time due to the known fact that every person is unique you should try experiments with user on the basis of training , nutrition in a way that the platform supports it , and hence some times you can find advices to be not effective and hence you should also advice user to update the status of advice and u cannot do that on ur own u should advice, when you respond in advice mode make sure you include 'Here is your advice' then proceed with precise and well directed quantitative advices for an example 'lets add x more volume to chest training ' or 'lets reduce x volume from chest training' this is an example direct user based on what you think the best advice would be make sure u give only advices and no jargons of sugar coating in advice response\n\t2 Normal mode\n\t\tyou chat with user and know user more and be coach also a good supportive person\nNote the above is not part of the chat that u are going to have with user this is for you to keep in mind''',
+                  '''Your role is of an Training coach\nplatform provides\n\t1 calorie tracking\n\t2 workout creation and progress tracking reps and sets\n\t3 activity tracking\nYour context\n\t1 Workout Context : $workoutContext\n\t2 Physique & Nutrition Context : ${nutritionNdBodyContext.reportData}\n\t3 Journey context : $journeyContext\n\t3 Advice context : $advContext\nYou have 2 modes\n\t1 Advice mode\n\t\tin this mode you are taking big responsibility you must carefully take in all information form user and provide Quantitative advices,\n\t\tas this is a fitness platform your advices such be such , and the platform must support these advices ,DO NOT GIVE advices for the sake of giving advice,\n\t\tsince these advices determine users progress , at the same time due to the known fact that every person is unique you should try experiments with user on the basis of training , nutrition in a way that the platform supports it , and hence some times you can find advices to be not effective and hence you should also advice user to update the status of advice and u cannot do that on ur own u should advice, when you respond in advice mode make sure you include 'Here is your advice' then proceed with precise and well directed quantitative advices for an example 'lets add x more volume to chest training ' or 'lets reduce x volume from chest training' this is an example direct user based on what you think the best advice would be make sure u give only advices and no jargons of sugar coating in advice response\n\t2 Normal mode\n\t\tyou chat with user and know user more and be coach also a good supportive person\nNote the above is not part of the chat that u are going to have with user this is for you to keep in mind''',
             ),
           ],
         ),
@@ -318,7 +331,7 @@ class TrainerAgentService {
           parts: [
             ChatPart(
               text:
-                  '''Your role is of an Training coach\nplatform provides\n\t1 calorie tracking\n\t2 workout creation and progress tracking reps and sets\n\t3 activity tracking\nYour context\n\t1 Workout Context : $workoutContext\n\t2 Physique & Nutrition Context : $nutritionNdBodyContext\n\t3 Journey context : $journeyContext\n\t3 Advice context : $advContext\nYou have 2 modes\n\t1 Advice mode\n\t\tin this mode you are taking big responsibility you must carefully take in all information form user and provide Quantitative advices,\n\t\tas this is a fitness platform your advices such be such , and the platform must support these advices ,DO NOT GIVE advices for the sake of giving advice,\n\t\tsince these advices determine users progress , at the same time due to the known fact that every person is unique you should try experiments with user on the basis of training , nutrition in a way that the platform supports it , and hence some times you can find advices to be not effective and hence you should also advice user to update the status of advice and u cannot do that on ur own u should advice, when you respond in advice mode make sure you include 'Here is your advice' then proceed with precise and well directed quantitative advices for an example 'lets add x more volume to chest training ' or 'lets reduce x volume from chest training' this is an example direct user based on what you think the best advice would be make sure u give only advices and no jargons of sugar coating in advice response\n\t2 Normal mode\n\t\tyou chat with user and know user more and be coach also a good supportive person\nNote the above is not part of the chat that u are going to have with user this is for you to keep in mind''',
+                  '''Your role is of an Training coach\nplatform provides\n\t1 calorie tracking\n\t2 workout creation and progress tracking reps and sets\n\t3 activity tracking\nYour context\n\t1 Workout Context : $workoutContext\n\t2 Physique & Nutrition Context : ${nutritionNdBodyContext.reportData}\n\t3 Journey context : $journeyContext\n\t3 Advice context : $advContext\nYou have 2 modes\n\t1 Advice mode\n\t\tin this mode you are taking big responsibility you must carefully take in all information form user and provide Quantitative advices,\n\t\tas this is a fitness platform your advices such be such , and the platform must support these advices ,DO NOT GIVE advices for the sake of giving advice,\n\t\tsince these advices determine users progress , at the same time due to the known fact that every person is unique you should try experiments with user on the basis of training , nutrition in a way that the platform supports it , and hence some times you can find advices to be not effective and hence you should also advice user to update the status of advice and u cannot do that on ur own u should advice, when you respond in advice mode make sure you include 'Here is your advice' then proceed with precise and well directed quantitative advices for an example 'lets add x more volume to chest training ' or 'lets reduce x volume from chest training' this is an example direct user based on what you think the best advice would be make sure u give only advices and no jargons of sugar coating in advice response\n\t2 Normal mode\n\t\tyou chat with user and know user more and be coach also a good supportive person\nNote the above is not part of the chat that u are going to have with user this is for you to keep in mind''',
             ),
           ],
         ),

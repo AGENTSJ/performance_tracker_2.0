@@ -1,117 +1,240 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:performance_tracker/DI.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/repositories/routine.repository.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/fatigue.service.dart';
 
+/// The workout catalog with the user's sets and their logs.
+///
+/// Every workout and set is loaded once (`GET /workouts` + `GET /sets`) and
+/// cached, because fatigue and progression need all of them. Mutations go to
+/// the API and then update the cached objects in place, so screens holding a
+/// [Workout] or [WorkSet] see the change. [changes] ticks after each one.
 class WorkoutService {
   var routineRepo = locator<RoutineRepository>();
   var commonService = locator<CommonService>();
-  var fatigueService = locator<FatigueService>();
 
-  Future<Workout?> getWorkOutById(int key) {
-    return routineRepo.getWorkoutById(key);
+  List<Workout>? _workouts;
+  Future<List<Workout>>? _loading;
+
+  /// Incremented after every change to workouts or sets.
+  final ValueNotifier<int> changes = ValueNotifier(0);
+
+  /// Every active workout (defaults and custom), with the user's sets.
+  Future<List<Workout>> getAllWorkouts({bool refresh = false}) {
+    if (!refresh && _workouts != null) return Future.value(_workouts!);
+    if (!refresh && _loading != null) return _loading!;
+    final loading = _load();
+    _loading = loading;
+    return loading.whenComplete(() {
+      if (identical(_loading, loading)) _loading = null;
+    });
   }
 
-  List<Workout> getAllWorkouts() {
-    return routineRepo.getAllWorkouts();
+  Future<List<Workout>> _load() async {
+    final results = await Future.wait([
+      routineRepo.getWorkouts(),
+      routineRepo.getSets(),
+    ]);
+    final workouts = results[0] as List<Workout>;
+    _attachSets(workouts, results[1] as List<WorkSet>);
+    _workouts = workouts;
+    return workouts;
   }
 
-  List<Workout> searchWorkoutByName(String name) {
-    return routineRepo.getWorkoutsByName(name);
+  static void _attachSets(List<Workout> workouts, List<WorkSet> sets) {
+    final byWorkout = <int, List<WorkSet>>{};
+    for (final set in sets) {
+      byWorkout.putIfAbsent(set.workoutId, () => []).add(set);
+    }
+    for (final workout in workouts) {
+      workout.sets = byWorkout[workout.id] ?? [];
+      workout.sets.sort((a, b) => a.value.compareTo(b.value));
+    }
   }
 
-  Future<void> updateWorkout(Workout workout, {int id = -1}) async {
-    return routineRepo.updateWorkout(id == -1 ? workout.key : id, workout);
+  /// The cached workouts, if loaded. Prefer [getAllWorkouts].
+  List<Workout>? get cachedWorkouts => _workouts;
+
+  /// A workout with its sets. Workouts removed from the catalog (still in
+  /// old sessions) are fetched on their own; null if it doesn't exist.
+  Future<Workout?> getWorkOutById(int id) async {
+    final workouts = await getAllWorkouts();
+    final cached = workouts.where((w) => w.id == id).firstOrNull;
+    if (cached != null) return cached;
+    try {
+      final workout = await routineRepo.getWorkout(id);
+      workout.sets = await routineRepo.getSets(workoutId: id);
+      return workout;
+    } on ApiException catch (e) {
+      if (e.isNotFound) return null;
+      rethrow;
+    }
   }
 
-  bool isWorkoutNameUnique(String name) {
-    var workouts = routineRepo.getAllWorkouts();
-    for (var work in workouts) {
-      if (work.name == name) {
-        return false;
+  /// Loads [workout]'s note and percentage drop (the list endpoint doesn't
+  /// include them) into it.
+  Future<Workout> loadDetails(Workout workout) async {
+    if (!workout.isStored) return workout;
+    final details = await routineRepo.getWorkout(workout.id);
+    workout
+      ..note = details.note
+      ..percentDrop = details.percentDrop;
+    return workout;
+  }
+
+  /// Cached workouts whose name starts with or contains [name].
+  Future<List<Workout>> searchWorkoutByName(String name) async {
+    final query = name.trim().toLowerCase();
+    final workouts = await getAllWorkouts();
+    if (query.isEmpty) return workouts;
+    final startsWith = <Workout>[];
+    final contains = <Workout>[];
+    for (final w in workouts) {
+      final n = w.name.toLowerCase();
+      if (n.startsWith(query)) {
+        startsWith.add(w);
+      } else if (n.contains(query)) {
+        contains.add(w);
       }
     }
-    return true;
+    return [...startsWith, ...contains];
   }
 
-  Future<Workout?> addWorkout(Workout workout) async {
-    var isUnique = isWorkoutNameUnique(workout.name);
-    if (!isUnique) {
-      workout.name = "${workout.name} ${DateTime.now()}";
+  /// Adds a custom workout. A name already in use gets a numeric suffix.
+  Future<Workout> addWorkout(Workout workout) async {
+    Workout created;
+    try {
+      created = await routineRepo.addWorkout(workout);
+    } on ApiException catch (e) {
+      if (!e.isConflict) rethrow;
+      workout.name = '${workout.name} ${DateTime.now().millisecondsSinceEpoch % 10000}';
+      created = await routineRepo.addWorkout(workout);
     }
-    var key = await routineRepo.addWorkout(workout);
-    return await getWorkOutById(key);
+    created.sets = [];
+    _workouts?.add(created);
+    _changed();
+    return created;
   }
 
-  /// Removes [workout] along with the fatigue of every set tracked on it.
+  /// Saves a custom workout's name, description and volumes, and its note
+  /// and percentage drop (which every workout can have, defaults too).
+  Future<void> updateWorkout(Workout workout) async {
+    if (!workout.isDefault) {
+      final saved = await routineRepo.updateWorkout(workout);
+      workout
+        ..name = saved.name
+        ..desc = saved.desc
+        ..volumes = saved.volumes;
+    }
+    _changed();
+  }
+
+  /// Saves the user's note on [workout]; blank removes it.
+  Future<void> saveNote(Workout workout, String note) async {
+    await routineRepo.saveNote(workout.id, note);
+    workout.note = note.trim().isEmpty ? null : note;
+    _changed();
+  }
+
+  /// Sets [workout]'s percentage drop; null resets it to the app default.
+  Future<void> setPercentDrop(Workout workout, double? percentDrop) async {
+    await routineRepo.setPercentDrop(workout.id, percentDrop);
+    workout.percentDrop = percentDrop;
+    _changed();
+  }
+
+  /// Removes a custom workout. Its fatigue disappears with its logs.
   Future<void> removeWorkout(Workout workout) async {
-    await fatigueService.remove(
-      workout.sets.expand((set) => set.history).toList(),
-    );
-    await routineRepo.removeWorkout(workout);
+    await routineRepo.removeWorkout(workout.id);
+    _workouts?.removeWhere((w) => w.id == workout.id);
+    _changed();
   }
 
-  /// Removes [set] from [workout] along with the fatigue of its entries.
+  /// Adds a set at [weight] kg to [workout]. Weights are unique per workout.
+  Future<WorkSet> addSet(Workout workout, double weight) async {
+    final set = await routineRepo.addSet(workout.id, weight);
+    workout.sets.add(set);
+    workout.sets.sort((a, b) => a.value.compareTo(b.value));
+    workout.activeSetCount = workout.sets.where((s) => s.enabled).length;
+    _changed();
+    return set;
+  }
+
+  /// Enables or disables [set].
+  Future<void> setSetEnabled(Workout workout, WorkSet set, bool enabled) async {
+    _apply(set, await routineRepo.setSetEnabled(set.id, enabled));
+    workout.activeSetCount = workout.sets.where((s) => s.enabled).length;
+    _changed();
+  }
+
+  /// Removes [set] from [workout] along with its logs.
   Future<void> removeSet(Workout workout, WorkSet set) async {
+    await routineRepo.removeSet(set.id);
     workout.sets.remove(set);
-    await updateWorkout(workout);
-    await fatigueService.remove(set.history);
+    workout.activeSetCount = workout.sets.where((s) => s.enabled).length;
+    _changed();
   }
 
+  /// Logs [repVal] reps on [set] for today, replacing today's log if there
+  /// is one.
   Future<void> trackRep(Workout workout, WorkSet set, int repVal) async {
-    var last = set.history.lastOrNull;
-    TrackEntry? added;
-    if (last == null ||
-        (commonService.getDateString(last.entryDate) !=
-            commonService.getDateString(DateTime.now()))) {
-      // First time this set is recorded today.
-      last = TrackEntry(entryDate: DateTime.now(), value: repVal);
-      set.history.add(last);
-      added = last;
-    } else {
-      last.value = repVal;
-    }
-    if (set.pr <= last.value) {
-      set.pr = last.value;
-    }
-    await updateWorkout(workout);
-    // Record the fatigue this set adds once per set per day; re-tracking the
-    // same day only changes the reps, which don't affect fatigue.
-    if (added != null) await fatigueService.record(added, workout);
+    _apply(set, await routineRepo.logSet(set.id, DateTime.now(), repVal));
+    _changed();
   }
 
   /// Whether [set] already has an entry tracked for today.
   bool isTrackedToday(WorkSet set) {
-    final last = set.history.lastOrNull;
-    return last != null && isSameDay(last.entryDate, DateTime.now());
+    final now = DateTime.now();
+    return set.history.any((e) => isSameDay(e.entryDate, now));
   }
 
-  /// Removes today's tracked entry for [set] and its fatigue, and
-  /// recalculates the set's PR from the remaining history. Fatigue of sets
-  /// tracked after it is calculated, so it needs no update.
+  /// Removes today's log of [set]. The backend recomputes its PR.
   Future<bool> clearTodayRep(Workout workout, WorkSet set) async {
     if (!isTrackedToday(set)) return false;
-    final removed = set.history.removeLast();
-    set.pr = set.history.fold<int>(0, (best, e) => max(best, e.value));
-    await updateWorkout(workout);
-    await fatigueService.remove([removed]);
+    _apply(set, await routineRepo.removeSetLog(set.id, DateTime.now()));
+    _changed();
     return true;
   }
 
-  clearAll() async {
-    await routineRepo.clearAllWorkouts();
+  /// Copies the saved [from] into the cached [set], keeping its identity.
+  void _apply(WorkSet set, WorkSet from) {
+    set
+      ..id = from.id
+      ..workoutId = from.workoutId
+      ..value = from.value
+      ..enabled = from.enabled
+      ..pr = from.pr
+      ..history = from.history;
   }
 
+  void _changed() => changes.value++;
+
+  /// Forgets the cache (on sign-out, or to force a reload).
+  void invalidate() {
+    _workouts = null;
+    _loading = null;
+  }
+
+  /// Whether [workout]'s fatigue-adjusted reps over [entries] are rising,
+  /// flat or falling. [fatigue] defaults to one built from the cache, which
+  /// must be loaded ([getAllWorkouts]).
   WorkSetProgression getWorkSetProgression(
     Workout workout,
-    List<TrackEntry> entries,
-  ) {
+    List<TrackEntry> entries, {
+    FatigueCalculator? fatigue,
+  }) {
     final List<double> reps = [];
     final totalEntries = entries.length;
-    final fatigue = fatigueService.calculator();
+    if (totalEntries < 2) return WorkSetProgression.stale;
+    fatigue ??= FatigueCalculator(
+      _workouts ?? [workout],
+      commonService.getDateKey,
+    );
     var sumOfReps = 0.0;
     var sumOfCounts = 0.0;
     for (var i = 0; i < totalEntries; i++) {

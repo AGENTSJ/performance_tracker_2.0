@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
@@ -34,8 +35,14 @@ class MicroCommentsWidgetState extends State<MicroCommentsWidget> {
       isCommentGenerating = true;
       showMicroAnalysis = true;
       setState(() {});
-      await commentService.setMicroComments(widget.day!,widget.microMap);
-      isCommentGenerating = false;
+      try {
+        await commentService.setMicroComments(widget.day!,widget.microMap);
+      } catch (e) {
+        showErrorToast(e);
+      } finally {
+        isCommentGenerating = false;
+      }
+      if (!mounted) return;
     }
 
     setState(() {});

@@ -8,15 +8,24 @@ import 'package:performance_tracker/core/models/day.model.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/core/services/day.service.dart';
-import 'package:performance_tracker/core/services/user.service.data.dart';
-import 'package:performance_tracker/src/components/loading.component.dart';
+import 'package:performance_tracker/core/models/user.model.dart';
 import 'package:performance_tracker/core/extensions/double_extensions.dart';
 
+/// Today's calories against maintenance. The dashboard loads [day] and
+/// [user] and passes them in, so the chart makes no requests of its own.
 class CalorieChart extends StatefulWidget {
   final double centerSpace;
   final double lineRadius;
+  final Day day;
+  final User user;
 
-  const CalorieChart({super.key, this.centerSpace = 80, this.lineRadius = 20});
+  const CalorieChart({
+    super.key,
+    required this.day,
+    required this.user,
+    this.centerSpace = 80,
+    this.lineRadius = 20,
+  });
 
   @override
   _CalorieChartState createState() => _CalorieChartState();
@@ -25,36 +34,13 @@ class CalorieChart extends StatefulWidget {
 class _CalorieChartState extends State<CalorieChart> {
   var commonService = locator<CommonService>();
   var dayService = locator<DayService>();
-  var userService = locator<UserService>();
-  MacroNutrients? macroForToday;
-  double maintenance = 0;
-  Day? day;
-  bool isLoaded = false;
-  @override
-  void initState() {
-    setUpUi();
-    super.initState();
-  }
-
-  setUpUi() async {
-    day = await dayService.getDayDataByDate(DateTime.now());
-    macroForToday = dayService.getDaysCalories(day!);
-    maintenance = dayService.getMaintenanceCalories(
-      day!,
-      await userService.getUserData(),
-    );
-    isLoaded = true;
-    refreshState();
-  }
-
-  refreshState() {
-    if (!mounted) return;
-    setState(() {});
-  }
+  MacroNutrients get macroForToday => dayService.getDaysCalories(widget.day);
+  double get maintenance =>
+      dayService.getMaintenanceCalories(widget.day, widget.user);
 
   _getCalChartSections() {
     var limit = maintenance;
-    double value = commonService.getPercentage(limit, macroForToday!.calories);
+    double value = commonService.getPercentage(limit, macroForToday.calories);
     return [
       PieChartSectionData(
         value: value,
@@ -73,9 +59,7 @@ class _CalorieChartState extends State<CalorieChart> {
 
   @override
   Widget build(BuildContext context) {
-    return !isLoaded
-        ? LoadingPage()
-        : Row(
+    return Row(
             children: [
               Expanded(
                 child: Stack(
@@ -97,7 +81,7 @@ class _CalorieChartState extends State<CalorieChart> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                "${macroForToday!.calories.safe.round()}",
+                                "${macroForToday.calories.safe.round()}",
                                 style: TextStyle(
                                   fontSize: 18.sp,
                                   fontWeight: FontWeight.w500,

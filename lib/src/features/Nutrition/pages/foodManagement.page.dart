@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:fluttertoast/fluttertoast.dart';
@@ -5,6 +7,8 @@ import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/src/features/Nutrition/services/foods.service.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
+import 'package:performance_tracker/src/components/loading.component.dart';
 
 class FoodManagementPage extends StatefulWidget {
   const FoodManagementPage({super.key});
@@ -16,8 +20,21 @@ class FoodManagementPage extends StatefulWidget {
 class _FoodManagementPageState extends State<FoodManagementPage> {
   final foodService = locator<FoodService>();
   final searchController = TextEditingController();
-  List<Food> _allFoods = [];
+  /// The first page of foods matching [_query]; the backend does the search.
+  List<Food> _foods = [];
+
+  /// How many foods match [_query] in all, shown when it's more than [_foods].
+  int _totalFoods = 0;
   String _query = '';
+
+  /// Only the foods the user created, leaving out the app defaults.
+  bool _personalOnly = false;
+  bool _loading = true;
+  Object? _error;
+  Timer? _searchDebounce;
+
+  /// Bumped on every load so a slow, older response can't replace a newer one.
+  int _loadId = 0;
 
   @override
   void initState() {
@@ -25,23 +42,64 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
     _loadFoods();
   }
 
-  void _loadFoods() {
-    _allFoods = foodService.getAllFoods();
+  Future<void> _loadFoods({bool silent = false}) async {
+    final loadId = ++_loadId;
+    if (!silent) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final page = await foodService.listFoods(
+        search: _query,
+        personalOnly: _personalOnly,
+      );
+      if (loadId != _loadId) return;
+      _foods = page.items;
+      _totalFoods = page.totalRecords;
+      _error = null;
+    } catch (e) {
+      if (loadId != _loadId) return;
+      if (silent) {
+        showErrorToast(e);
+      } else {
+        _error = e;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _loading = false);
+  }
+
+  /// Searches on the backend once the user stops typing for a moment.
+  void _onSearchChanged(String value) {
+    _query = value.trim();
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(
+      const Duration(milliseconds: 300),
+      () => _loadFoods(silent: true),
+    );
+    // Shows or hides the clear button.
     setState(() {});
+  }
+
+  void _clearSearch() {
+    searchController.clear();
+    _onSearchChanged('');
+  }
+
+  void _setPersonalOnly(bool value) {
+    if (value == _personalOnly) return;
+    _searchDebounce?.cancel();
+    setState(() => _personalOnly = value);
+    _loadFoods();
   }
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     searchController.dispose();
     super.dispose();
-  }
-
-  List<Food> get _visibleFoods {
-    if (_query.isEmpty) return _allFoods;
-    final q = _query.toLowerCase();
-    return _allFoods
-        .where((food) => food.name.toLowerCase().contains(q))
-        .toList();
   }
 
   Future<void> _confirmDelete(Food food) async {
@@ -75,15 +133,21 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
       ),
     );
 
-    if (confirmed != true) return;
-    await foodService.removeFood(food);
+    if (confirmed != true || !mounted) return;
+    final removed = await runWithLoader(
+      context,
+      () => foodService.removeFood(food).then((_) => true),
+    );
+    if (removed != true || !mounted) return;
     Fluttertoast.showToast(msg: '"${food.name}" removed');
-    _loadFoods();
+    setState(() {
+      if (_foods.remove(food)) _totalFoods--;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final foods = _visibleFoods;
+    final foods = _foods;
     return Scaffold(
       backgroundColor: BACKGROUND,
       appBar: AppBar(
@@ -93,48 +157,52 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
         scrolledUnderElevation: 0,
       ),
       body: Padding(
-        padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
         child: Column(
           children: [
-            TextField(
-              controller: searchController,
-              onChanged: (value) => setState(() => _query = value),
-              decoration: InputDecoration(
-                hintText: 'Search foods',
-                prefixIcon: Icon(Icons.search, color: TEXT_SECONDARY),
-                filled: true,
-                fillColor: CONT_BACKGROUND,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10.r),
-                  borderSide: BorderSide(color: BORDER_PRIMARY),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10.r),
-                  borderSide: BorderSide(color: BORDER_PRIMARY),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10.r),
-                  borderSide: BorderSide(color: PRIMARY),
-                ),
-              ),
-            ),
-            SizedBox(height: 10.h),
+            _searchField(),
+            SizedBox(height: 12.h),
+            _filterTabs(),
+            SizedBox(height: 12.h),
             Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                '${foods.length} ${foods.length == 1 ? 'food' : 'foods'}',
-                style: TextStyle(color: TEXT_SECONDARY, fontSize: 12.sp),
+                _loading
+                    ? ''
+                    : _totalFoods > foods.length
+                    ? 'Showing ${foods.length} of $_totalFoods foods'
+                    : '${foods.length} ${foods.length == 1 ? 'food' : 'foods'}',
+                style: TextStyle(
+                  color: TEXT_SECONDARY,
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
-            SizedBox(height: 6.h),
+            SizedBox(height: 8.h),
             Expanded(
-              child: foods.isEmpty
-                  ? _emptyState()
-                  : ListView.separated(
-                      padding: EdgeInsets.only(bottom: 16.h),
-                      itemCount: foods.length,
-                      separatorBuilder: (_, __) => SizedBox(height: 8.h),
-                      itemBuilder: (context, i) => _foodTile(foods[i]),
+              child: _loading
+                  ? const Center(child: LoadingPage())
+                  : _error != null
+                  ? ErrorRetryView(error: _error!, onRetry: _loadFoods)
+                  : RefreshIndicator(
+                      color: PRIMARY,
+                      onRefresh: () => _loadFoods(silent: true),
+                      child: foods.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: [
+                                SizedBox(height: 100.h),
+                                _emptyState(),
+                              ],
+                            )
+                          : ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: EdgeInsets.only(bottom: 16.h),
+                              itemCount: foods.length,
+                              separatorBuilder: (_, __) => SizedBox(height: 8.h),
+                              itemBuilder: (context, i) => _foodTile(foods[i]),
+                            ),
                     ),
             ),
           ],
@@ -143,63 +211,252 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
     );
   }
 
+  Widget _searchField() {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12.r),
+      borderSide: BorderSide(color: BORDER_PRIMARY),
+    );
+    return TextField(
+      controller: searchController,
+      onChanged: _onSearchChanged,
+      style: TextStyle(color: TEXT_PRIMARY, fontSize: 14.sp),
+      decoration: InputDecoration(
+        hintText: _personalOnly ? 'Search your foods' : 'Search foods',
+        hintStyle: TextStyle(color: TEXT_TERTIARY, fontSize: 14.sp),
+        prefixIcon: Icon(Icons.search_rounded, color: TEXT_SECONDARY),
+        suffixIcon: searchController.text.isEmpty
+            ? null
+            : IconButton(
+                onPressed: _clearSearch,
+                tooltip: 'Clear',
+                icon: Icon(Icons.close_rounded, color: TEXT_SECONDARY, size: 20.sp),
+              ),
+        filled: true,
+        fillColor: CONT_BACKGROUND,
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(vertical: 12.h),
+        border: border,
+        enabledBorder: border,
+        focusedBorder: border.copyWith(
+          borderSide: BorderSide(color: PRIMARY, width: 1.4),
+        ),
+      ),
+    );
+  }
+
+  /// "All foods" / "Personal" switch.
+  Widget _filterTabs() {
+    Widget tab(String label, IconData icon, bool selected, VoidCallback onTap) {
+      return Expanded(
+        child: GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: EdgeInsets.symmetric(vertical: 9.h),
+            decoration: BoxDecoration(
+              color: selected ? PRIMARY : Colors.transparent,
+              borderRadius: BorderRadius.circular(9.r),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 15.sp,
+                  color: selected ? Colors.white : TEXT_SECONDARY,
+                ),
+                SizedBox(width: 6.w),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13.sp,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? Colors.white : TEXT_SECONDARY,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: EdgeInsets.all(4.r),
+      decoration: BoxDecoration(
+        color: CONT_BACKGROUND,
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: BORDER_PRIMARY),
+      ),
+      child: Row(
+        children: [
+          tab(
+            'All foods',
+            Icons.restaurant_menu_rounded,
+            !_personalOnly,
+            () => _setPersonalOnly(false),
+          ),
+          SizedBox(width: 4.w),
+          tab(
+            'Personal',
+            Icons.person_outline_rounded,
+            _personalOnly,
+            () => _setPersonalOnly(true),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _foodTile(Food food) {
+    final macros = food.macros;
     return Container(
       decoration: BoxDecoration(
         color: CONT_BACKGROUND,
-        borderRadius: BorderRadius.circular(10.r),
+        borderRadius: BorderRadius.circular(12.r),
         border: Border.all(color: BORDER_PRIMARY),
       ),
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+        padding: EdgeInsets.fromLTRB(12.w, 12.h, 4.w, 12.h),
         child: Row(
           children: [
+            Container(
+              width: 40.w,
+              height: 40.w,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: PRIMARY.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Text(
+                food.name.trim().isEmpty
+                    ? '?'
+                    : food.name.trim()[0].toUpperCase(),
+                style: TextStyle(
+                  color: PRIMARY,
+                  fontSize: 16.sp,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            SizedBox(width: 12.w),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    food.name,
-                    style: TextStyle(
-                      color: TEXT_PRIMARY,
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          food.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: TEXT_PRIMARY,
+                            fontSize: 14.sp,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 6.w),
+                      Text(
+                        '${macros.calories.round()} kcal',
+                        style: TextStyle(
+                          color: TEXT_SECONDARY,
+                          fontSize: 11.sp,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
-                  SizedBox(height: 4.h),
-                  Text(
-                    '${food.macros.calories.round()} kcal · '
-                    'P ${food.macros.protein.round()}g · '
-                    'C ${food.macros.carbohydrate.round()}g · '
-                    'F ${food.macros.fat.round()}g  (per 100g)',
-                    style: TextStyle(color: TEXT_SECONDARY, fontSize: 11.sp),
+                  SizedBox(height: 6.h),
+                  Wrap(
+                    spacing: 6.w,
+                    runSpacing: 4.h,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _macroPill('P', macros.protein, PROTEIN_COLOR),
+                      _macroPill('C', macros.carbohydrate, CARBS_COLOR),
+                      _macroPill('F', macros.fat, FAT_COLOR),
+                      Text(
+                        'per 100g',
+                        style: TextStyle(color: TEXT_TERTIARY, fontSize: 10.sp),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-            IconButton(
-              onPressed: () => _confirmDelete(food),
-              icon: Icon(Icons.delete_outline, color: ACCENT, size: 20.sp),
-              tooltip: 'Delete',
-            ),
+            // App default foods are shared and can't be deleted.
+            if (food.isDefault)
+              Container(
+                margin: EdgeInsets.symmetric(horizontal: 8.w),
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+                decoration: BoxDecoration(
+                  color: SURFACE,
+                  borderRadius: BorderRadius.circular(20.r),
+                  border: Border.all(color: BORDER_PRIMARY),
+                ),
+                child: Text(
+                  'Default',
+                  style: TextStyle(color: TEXT_TERTIARY, fontSize: 10.sp),
+                ),
+              )
+            else
+              IconButton(
+                onPressed: () => _confirmDelete(food),
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  color: ACCENT,
+                  size: 20.sp,
+                ),
+                tooltip: 'Delete',
+              ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _macroPill(String letter, double grams, Color color) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 2.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text(
+        '$letter ${grams.round()}g',
+        style: TextStyle(
+          color: color,
+          fontSize: 10.sp,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
   }
 
   Widget _emptyState() {
+    final String message;
+    if (_query.isNotEmpty) {
+      message = 'No foods match "$_query".';
+    } else if (_personalOnly) {
+      message = "You haven't created any foods yet.\n"
+          'Foods you add or create with AI show up here.';
+    } else {
+      message = 'No foods in your library yet.';
+    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.no_meals, color: TEXT_TERTIARY, size: 48.sp),
+          Icon(Icons.no_meals_rounded, color: TEXT_TERTIARY, size: 48.sp),
           SizedBox(height: 12.h),
           Text(
-            _query.isEmpty
-                ? 'No foods in your library yet.'
-                : 'No foods match "$_query".',
-            style: TextStyle(color: TEXT_SECONDARY, fontSize: 13.sp),
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: TEXT_SECONDARY, fontSize: 13.sp, height: 1.4),
           ),
         ],
       ),

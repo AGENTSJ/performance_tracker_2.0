@@ -22,21 +22,9 @@ class _FoodDescriptionPopupState extends State<FoodDescriptionPopUp> {
       TextEditingController();
   var foodService = locator<FoodService>();
   var aiService = locator<AiService>();
-  String? _selectedModel;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSelectedModel();
-  }
-
-  Future<void> _loadSelectedModel() async {
-    var model = await aiService.getSelectedModel();
-    if (mounted) setState(() => _selectedModel = model);
-  }
 
   String _modelLabel() =>
-      (_selectedModel ?? AiService.defaultModel).replaceFirst('models/', '');
+      AiService.modelLabel(aiService.selectedModelNotifier.value);
 
   @override
   void dispose() {
@@ -279,11 +267,13 @@ class _FoodDescriptionPopupState extends State<FoodDescriptionPopUp> {
   Future<void> _changeModel() async {
     var selected = await showDialog<String>(
       context: context,
-      builder: (context) => ModelPickerDialog(currentModel: _selectedModel),
+      builder: (context) => ModelPickerDialog(
+        currentModel: aiService.selectedModelNotifier.value,
+      ),
     );
     if (selected != null) {
       await aiService.setSelectedModel(selected);
-      if (mounted) setState(() => _selectedModel = selected);
+      if (mounted) setState(() {});
     }
   }
 

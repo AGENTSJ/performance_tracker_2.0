@@ -35,45 +35,47 @@ class _CoachPageState extends State<CoachPage> {
   List<AiChatSegment> chats = [];
   Timer? refreshTimer;
   bool isLoaded = false;
-  String? _selectedModel;
-  String? _selectedActModel;
   // Tracks the previous responding state so we can detect when a reply just
   // finished (and pull the committed exchange into the conversation window).
   bool _wasResponding = false;
 
+  // The models are also picked on the AI Management page; the service's
+  // notifiers keep this page in step with it.
   String _modelLabel() =>
-      (_selectedModel ?? AiService.defaultModel).replaceFirst('models/', '');
+      AiService.modelLabel(aiService.selectedModelNotifier.value);
 
   String _actModelLabel() =>
-      (_selectedActModel ?? AiService.defaultModel).replaceFirst('models/', '');
+      AiService.modelLabel(aiService.selectedActModelNotifier.value);
 
   Future<void> _changeModel() async {
     var selected = await showDialog<String>(
       context: context,
-      builder: (context) => ModelPickerDialog(currentModel: _selectedModel),
+      builder: (context) => ModelPickerDialog(
+        currentModel: aiService.selectedModelNotifier.value,
+      ),
     );
     if (selected != null) {
       await aiService.setSelectedModel(selected);
-      if (mounted) setState(() => _selectedModel = selected);
     }
   }
 
   Future<void> _changeActModel() async {
     var selected = await showDialog<String>(
       context: context,
-      builder: (context) => ModelPickerDialog(currentModel: _selectedActModel),
+      builder: (context) => ModelPickerDialog(
+        currentModel: aiService.selectedActModelNotifier.value,
+      ),
     );
     if (selected != null) {
       await aiService.setSelectedActModel(selected);
-      if (mounted) setState(() => _selectedActModel = selected);
     }
   }
+
+  void _onModelChanged() => refreshState();
 
   setUpUi() async {
     _wasResponding = trainerService.isResponding;
     coachIconImg = avatarService.getMaleAvatar();
-    _selectedModel = await aiService.getSelectedModel();
-    _selectedActModel = await aiService.getSelectedActModel();
     olderChats = await trainerService.getOlderChat();
     setUpConversationWindow();
     refreshState();
@@ -97,6 +99,8 @@ class _CoachPageState extends State<CoachPage> {
     // while this page is gone) whenever they change.
     coachClient.actProgress.addListener(_onActProgress);
     trainerService.chatProgress.addListener(_onChatProgress);
+    aiService.selectedModelNotifier.addListener(_onModelChanged);
+    aiService.selectedActModelNotifier.addListener(_onModelChanged);
     setUpUi();
   }
 
@@ -104,6 +108,8 @@ class _CoachPageState extends State<CoachPage> {
   void dispose() {
     coachClient.actProgress.removeListener(_onActProgress);
     trainerService.chatProgress.removeListener(_onChatProgress);
+    aiService.selectedModelNotifier.removeListener(_onModelChanged);
+    aiService.selectedActModelNotifier.removeListener(_onModelChanged);
     refreshTimer?.cancel();
     super.dispose();
   }

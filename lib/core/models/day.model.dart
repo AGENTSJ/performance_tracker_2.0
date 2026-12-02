@@ -1,116 +1,103 @@
 import 'package:hive/hive.dart';
+import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/activity.model.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 
 part 'generated/day.model.g.dart';
 
-@HiveType(typeId: 5)
-class Day extends HiveObject {
-  @HiveField(0)
-  late Meal breakFast;
-
-  @HiveField(1)
-  late Meal lunch;
-
-  @HiveField(2)
-  late Meal morningSnacks;
-  
-  @HiveField(3)
-  late Meal dinner;
-
-  @HiveField(5)
-  late Meal eveningSnacks;
-
-  @HiveField(6)
-  List<Meal>? meals;
-
-  @HiveField(7)
+/// One date of the user's food log, from `GET /nutrition/days/{date}`.
+///
+/// [id] is 0 for a date nothing has been logged on yet; the backend creates
+/// the day when the first food is logged. [comments] (AI feedback) are kept on
+/// the device and [activity] comes from the activity API; both are attached
+/// by DayService.
+class Day {
+  int id;
   DateTime dayTime;
 
-  @HiveField(8)
-  DayComments? comments;
+  /// The day's meals, sorted by [Meal.order].
+  List<Meal> meals;
 
-  // HiveField 9 was `goalForToday` (removed in Phase 3: goals are periods in
-  // the userGoals box). Don't reuse index 9.
-  
-  /// Legacy: no longer read or written. A day's routine is now found by its
-  /// DATE_KEY in the routine box.
-  @HiveField(10)
-  int? routineId;
-  
-  @HiveField(11)
+  DayComments? comments;
   Activity? activity;
 
-  
-  Day({required this.dayTime}) {
-    breakFast = Meal(mealName: 'Breakfast', foods: []);
-    morningSnacks = Meal(mealName: 'Morning Snacks', foods: []);
-    lunch = Meal(mealName: 'Lunch', foods: []);
-    eveningSnacks = Meal(mealName: 'Evening Snacks', foods: []);
-    dinner = Meal(mealName: 'Dinner', foods: []);
-    meals = [breakFast,morningSnacks, lunch,eveningSnacks ,dinner];
-  }
+  /// A day with one empty meal per [MealCode], in the day's order.
+  Day({required this.dayTime, this.id = 0, List<Meal>? meals})
+    : meals = meals ?? MealCode.values.map(Meal.empty).toList();
 
-  Map<String, dynamic> toJson() => {
-    'breakFast': breakFast.toJson(),
-    'lunch': lunch.toJson(),
-    'morningSnacks': morningSnacks.toJson(),
-    'dinner': dinner.toJson(),
-    'eveningSnacks': eveningSnacks.toJson(),
-    'meals': meals?.map((meal) => meal.toJson()).toList(),
-    'dayTime': dayTime.toIso8601String(),
-    'comments': comments?.toJson(),
-    'routineId': routineId,
-    'activity': activity?.toJson(),
-  };
+  bool get isStored => id != 0;
 
-  factory Day.fromJson(Map<String, dynamic> json) {
-    Day day = Day(dayTime: DateTime.parse(json['dayTime'] as String));
-    day.breakFast = Meal.fromJson(json['breakFast'] as Map<String, dynamic>);
-    day.lunch = Meal.fromJson(json['lunch'] as Map<String, dynamic>);
-    day.morningSnacks = Meal.fromJson(json['morningSnacks'] as Map<String, dynamic>);
-    day.dinner = Meal.fromJson(json['dinner'] as Map<String, dynamic>);
-    day.eveningSnacks = Meal.fromJson(json['eveningSnacks'] as Map<String, dynamic>);
-    day.meals = (json['meals'] as List<dynamic>?)
-        ?.map((mealJson) => Meal.fromJson(mealJson as Map<String, dynamic>))
-        .toList();
-    day.comments = json['comments'] != null 
-        ? DayComments.fromJson(json['comments'] as Map<String, dynamic>)
-        : null;
-    day.routineId = json['routineId'] as int?;
-    day.activity = json['activity'] != null
-        ? Activity.fromJson(json['activity'] as Map<String, dynamic>)
-        : null;
-    return day;
+  factory Day.fromApi(Map<String, dynamic> json) {
+    final meals = asJsonList(json['meals']).map(Meal.fromApi).toList()
+      ..sort((a, b) => a.order.compareTo(b.order));
+    return Day(
+      id: json['id'] as int,
+      dayTime: parseApiDate(json['dateTime'] as String),
+      meals: meals,
+    );
   }
 }
 
-@HiveType(typeId: 6)
-class Meal extends HiveObject {
-  @HiveField(0)
+/// Which meal of the day a [Meal] is. Declared in the day's order, so a
+/// code's index is its default [Meal.order].
+enum MealCode {
+  breakFast('BreakFast', 'Breakfast'),
+  morningSnacks('MorningSnacks', 'Morning Snacks'),
+  lunch('Lunch', 'Lunch'),
+  eveningSnacks('EveningSnacks', 'Evening Snacks'),
+  dinner('Dinner', 'Dinner');
+
+  /// The code the backend uses.
+  final String value;
+  final String displayName;
+  const MealCode(this.value, this.displayName);
+
+  static MealCode? fromValue(String? value) =>
+      MealCode.values.where((code) => code.value == value).firstOrNull;
+}
+
+class Meal {
+  /// Backend id; 0 until the day is stored.
+  int id;
   String mealName;
 
-  @HiveField(1)
+  /// The foods logged in this meal (see [Food.loggedFoodId]).
   List<Food> foods;
-
-  @HiveField(2)
   double? calories;
+  MealCode mealCode;
 
-  Meal({required this.mealName, required this.foods, this.calories});
+  /// Position of the meal within its day, lowest first.
+  int order;
 
-  Map<String, dynamic> toJson() => {
-    'mealName': mealName,
-    'foods': foods.map((food) => food.toJson()).toList(),
-    'calories': calories,
-  };
+  Meal({
+    this.id = 0,
+    required this.mealName,
+    required this.foods,
+    required this.mealCode,
+    required this.order,
+    this.calories,
+  });
 
-  factory Meal.fromJson(Map<String, dynamic> json) => Meal(
-    mealName: json['mealName'] as String,
-    foods: (json['foods'] as List<dynamic>)
-        .map((foodJson) => Food.fromJson(foodJson as Map<String, dynamic>))
-        .toList(),
-    calories: json['calories'] as double?,
+  /// An empty meal for [code], at the code's default position.
+  factory Meal.empty(MealCode code) => Meal(
+    mealName: code.displayName,
+    foods: [],
+    mealCode: code,
+    order: code.index,
   );
+
+  factory Meal.fromApi(Map<String, dynamic> json) {
+    final code = MealCode.fromValue(json['mealCode'] as String?) ??
+        MealCode.breakFast;
+    return Meal(
+      id: json['id'] as int,
+      mealName: code.displayName,
+      mealCode: code,
+      order: json['order'] as int? ?? code.index,
+      calories: toDouble(json['calories']),
+      foods: asJsonList(json['loggedFoods']).map(Food.fromLoggedApi).toList(),
+    );
+  }
 }
 
 enum Weekday {
@@ -138,6 +125,8 @@ enum Months {
   December,
 }
 
+/// AI feedback on a day's diet. Stays on the device (Hive), keyed by the
+/// day's DATE_KEY; it is never sent to the backend.
 @HiveType(typeId: 7)
 class DayComments extends HiveObject {
   @HiveField(0)
