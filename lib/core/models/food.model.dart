@@ -97,6 +97,19 @@ class Food {
       ..loggedFoodId = json['id'] as int;
   }
 
+  /// A meal suggestion from the API: `{food, lastServing, lastQuantity}`.
+  /// Its amount is what was logged last time in that meal, or 100 g when it
+  /// comes from the catalog (lastServing and lastQuantity null).
+  factory Food.fromSuggestionApi(Map<String, dynamic> json) {
+    final lastServing = json['lastServing'] as Map<String, dynamic>?;
+    final lastQuantity = json['lastQuantity'];
+    var grams = 100.0;
+    if (lastServing != null && lastQuantity != null) {
+      grams = toDouble(lastQuantity) * FoodServing.fromApi(lastServing).inGrams;
+    }
+    return _fromApi(json['food'] as Map<String, dynamic>, grams: grams);
+  }
+
   static Food _fromApi(Map<String, dynamic> json, {required double grams}) {
     final factor = grams / 100;
     final macroValues = {

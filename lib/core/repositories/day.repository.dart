@@ -26,13 +26,13 @@ class DayRepository {
       ..sort((a, b) => a.dayTime.compareTo(b.dayTime));
   }
 
-  /// Foods eaten in [mealCode] over the 5 days before [date], or the catalog
-  /// if there are none.
+  /// Foods eaten in [mealCode] over the 5 days before [date], each with the
+  /// amount last logged, or the catalog (at 100 g) if there are none.
   Future<List<Food>> suggestFoods(DateTime date, MealCode mealCode) async {
     final data = await _api.get(
       '/nutrition/days/${apiDate(date)}/meals/${mealCode.value}/suggestions',
     );
-    return asJsonList(data).map(Food.fromApi).toList();
+    return asJsonList(data).map(Food.fromSuggestionApi).toList();
   }
 
   /// Logs [quantity] servings of [servingId] in [mealCode] on [date]. The

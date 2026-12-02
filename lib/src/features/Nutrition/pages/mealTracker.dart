@@ -469,7 +469,8 @@ class _MealTrackerState extends State<MealTrackerPage> {
     setState(() {});
   }
 
-  /// Logs a suggested food straight away (its catalog amount, 100 g).
+  /// Logs a suggested food straight away, in the amount last logged in this
+  /// meal (100 g for a catalog suggestion).
   handleSelectSuggestedFood(Food food) async {
     if (loggingSuggestions.contains(food)) return;
     setState(() => loggingSuggestions.add(food));

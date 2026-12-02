@@ -51,8 +51,8 @@ class FoodService {
     return _foodRepo.getFoods();
   }
 
-  /// Foods eaten in [meal] over the 5 days before [day], or the catalog when
-  /// there are none.
+  /// Foods eaten in [meal] over the 5 days before [day], each with the amount
+  /// last logged, or the catalog (at 100 g) when there are none.
   Future<List<Food>> suggestFoods(Meal meal, Day day) {
     return _dayRepo.suggestFoods(day.dayTime, meal.mealCode);
   }
