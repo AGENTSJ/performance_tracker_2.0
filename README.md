@@ -18,15 +18,16 @@ The earlier local-only version, which keeps all data on the device, is on the [`
 - **Training**: build routines, record workouts, monitor muscle fatigue and get training advice.
 - **Activity**: a dashboard that summarises daily activity and long-term journeys, with health data such as steps read from the device.
 - **Coach**: an AI assistant for personalised guidance and reports, using a model API key you supply.
-- **Profile and journal**: manage your details and goals, and keep an encrypted private journal.
+- **Profile and journal**: manage your details and goals, and keep a password-protected private journal that stays on the device.
 
 ## Where your data lives
 
 | Data | Stored |
 | --- | --- |
 | Nutrition, training, profile and goals | Backend ([PT-Backend](https://github.com/AGENTSJ/PT-Backend)), tied to your account |
-| Journal | On the device, encrypted |
-| AI Coach chats, reports and API keys | On the device |
+| Journal | On the device, behind an in-app password (not encrypted on disk) |
+| AI Coach chats and reports | On the device |
+| AI model API key | On the device, encrypted (key held in secure storage) |
 
 ## Tech stack
 
@@ -37,7 +38,7 @@ The earlier local-only version, which keeps all data on the device, is on the [`
 - **Dependency injection:** `get_it`
 - **Charts:** `fl_chart`
 - **Health data:** `health`, `permission_handler`
-- **Encryption:** `encrypt`, `crypto`
+- **Encryption:** `encrypt`, `crypto` (used for the AI API key)
 
 ## Getting started
 

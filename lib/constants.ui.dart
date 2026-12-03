@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 // Light mode colors
-Color PRIMARY = Color(0xff3E8E7E);     // Teal Green
+Color PRIMARY = Color(0xff069DFB);     // Brand Blue
 Color BACKGROUND = Color.fromARGB(255, 243, 243, 243);  // White
-Color SURFACE = Color(0xFFF5FAF6);
+Color SURFACE = Color(0xFFF5F9FD);
 Color SURFACE2 = Color.fromARGB(255, 255, 255, 255);
 Color CONT_BACKGROUND = Colors.white;     // Container Background
 Color TEXT_PRIMARY = Color(0xff1E1E1E);  // Dark Gray
@@ -13,7 +13,7 @@ Color BORDER_PRIMARY = Colors.grey.shade300;
 Color BORDER_SECONDARY = Colors.grey.shade100;
 const int WAITING_PERIOD_PAGE_SWITCH_MS = 250; //
 // Dark mode colors
-// Color PRIMARY = Color(0xff2C5C53); // Darker Teal Green
+// Color PRIMARY = Color(0xff0476BC); // Darker Brand Blue
 // Color BACKGROUND = Color(0xFF181A1B); // Almost Black
 // Color SURFACE = Color(0xFF232726); // Dark Surface
 // Color SURFACE2 = Color.fromARGB(255, 44, 49, 48); // Dark Surface
