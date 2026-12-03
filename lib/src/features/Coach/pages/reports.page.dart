@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_spinkit/flutter_spinkit.dart';
 import 'package:markdown_widget/config/configs.dart';
 import 'package:markdown_widget/widget/all.dart';
 import 'package:performance_tracker/DI.dart';
@@ -8,6 +9,7 @@ import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/src/features/Coach/services/report.service.dart';
 import 'package:performance_tracker/src/features/Coach/models/report.model.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 
 class ReportsPage extends StatefulWidget {
   const ReportsPage({super.key});
@@ -40,14 +42,32 @@ class _ReportsPageState extends State<ReportsPage> {
       borderRadius: BorderRadiusGeometry.circular(0),
     ),
   );
+  /// True while workout reports are rebuilt from the latest workout data.
+  bool generating = false;
+
   @override
   void initState() {
-    setUpUi(EntityType.workout);
     super.initState();
+    setUpUi(EntityType.workout);
+    generateWorkoutReports();
+  }
+
+  /// Rebuilds the workout reports from the stored workouts and sets, then
+  /// shows the stored reports of the current tab.
+  Future<void> generateWorkoutReports() async {
+    if (generating) return;
+    setState(() => generating = true);
+    try {
+      await reportService.getAndCreateAllWorkoutReports();
+    } catch (e) {
+      showErrorToast(e);
+    } finally {
+      generating = false;
+      setUpUi(selectedType);
+    }
   }
 
   setUpUi(EntityType tab) {
-    var _ = reportService.getAndCreateAllWorkoutReports();
     var allReports = reportService.fetchAllReports();
     selectedType = tab;
     reports = [];
@@ -100,6 +120,8 @@ class _ReportsPageState extends State<ReportsPage> {
       showMessage(
         "Copied last $weeks week(s) of ${selectedType.name} data to clipboard",
       );
+    } catch (e) {
+      showErrorToast(e);
     } finally {
       if (mounted) {
         setState(() {
@@ -213,7 +235,21 @@ class _ReportsPageState extends State<ReportsPage> {
                   padding: EdgeInsets.all(12.0.w),
                   child: Column(
                     children: [
-                      if (reports.isEmpty)
+                      if (generating && selectedType == EntityType.workout)
+                        Padding(
+                          padding: EdgeInsets.only(bottom: 8.h),
+                          child: Row(
+                            children: [
+                              SpinKitThreeBounce(color: PRIMARY, size: 14.sp),
+                              SizedBox(width: 10.w),
+                              Text(
+                                "Updating workout reports...",
+                                style: TextStyle(color: TEXT_SECONDARY),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (reports.isEmpty && !(generating && selectedType == EntityType.workout))
                         Center(
                           child: Column(
                             children: [

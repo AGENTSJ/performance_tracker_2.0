@@ -56,6 +56,9 @@ class _ActivityPageState extends State<ActivityPage> {
   );
   MacroNutrients? nutrientsForToday;
 
+  /// Bumped on every reload so the journey card refreshes its progress too.
+  int refreshToken = 0;
+
   @override
   void initState() {
     super.initState();
@@ -77,7 +80,10 @@ class _ActivityPageState extends State<ActivityPage> {
       nutrientsForToday!,
     );
     await dayService.updateDayData(day!);
-    await Future.delayed(Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS));
+    refreshToken++;
+    if (isLoading) {
+      await Future.delayed(Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS));
+    }
     isLoading = false;
     refreshState();
   }
@@ -127,8 +133,11 @@ class _ActivityPageState extends State<ActivityPage> {
                       SizedBox(height: 10.h),
                       // journey
                       JourneyComponent(
-                        onChange: () {
-                          setUpUi(DateTime.now());
+                        refreshToken: refreshToken,
+                        onChange: (journey) {
+                          // Started, logged, stopped or completed: the graph
+                          // below follows the journey shown in the card.
+                          setState(() => currentJourney = journey);
                         },
                       ),
                       SizedBox(height: 20.h),
@@ -310,7 +319,7 @@ class _ActivityPageState extends State<ActivityPage> {
                                   child: Row(
                                     children: [
                                       Text(
-                                        "Track",
+                                        "Journey Timeline",
                                         style: TextStyle(
                                           fontWeight: FontWeight.w500,
                                           fontSize: 16.sp,
@@ -326,7 +335,7 @@ class _ActivityPageState extends State<ActivityPage> {
                                   scrollDirection: Axis.horizontal,
                                   child: JourneyGraph(
                                     key: ValueKey(
-                                      currentJourney?.caloriesChangeAchieved,
+                                      '${currentJourney!.key}-${currentJourney!.caloriesChangeAchieved}-${currentJourney!.stepsWalked}-$refreshToken',
                                     ),
                                     journey: currentJourney!,
                                   ),

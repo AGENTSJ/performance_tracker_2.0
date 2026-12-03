@@ -4,6 +4,7 @@ import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/db.dart';
 import 'package:performance_tracker/core/services/config.service.dart';
+import 'package:performance_tracker/core/services/log.service.dart';
 import 'package:performance_tracker/src/features/Coach/pages/coach.page.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/nutrition.home.page.dart';
 import 'package:performance_tracker/src/features/Workout/pages/training.page.dart';
@@ -15,6 +16,8 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   setUpDependencyInjection();
   await setupHiveDb();
+  // Old AI logs are only noise; drop them without delaying startup.
+  locator<LogService>().pruneOldLogs().ignore();
   var config = locator<ConfigService>();
   await config.setUpTheme();
   runApp(MyApp());

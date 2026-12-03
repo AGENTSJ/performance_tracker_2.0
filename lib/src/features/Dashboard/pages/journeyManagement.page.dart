@@ -1,27 +1,31 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:fluttertoast/fluttertoast.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/src/features/Dashboard/models/journey.model.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/src/features/Dashboard/services/journey.service.dart';
-import 'package:performance_tracker/src/components/loading.component.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 
-class JourneyManagementPage extends StatefulWidget {
-  const JourneyManagementPage({super.key});
+/// The active journey and past journeys (which can be removed). Shown as the
+/// Journey tab of the data management page.
+class JourneyManagementView extends StatefulWidget {
+  const JourneyManagementView({super.key});
 
   @override
-  State<JourneyManagementPage> createState() => _JourneyManagementPageState();
+  State<JourneyManagementView> createState() => _JourneyManagementViewState();
 }
 
-class _JourneyManagementPageState extends State<JourneyManagementPage> {
+class _JourneyManagementViewState extends State<JourneyManagementView>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   final journeyService = locator<JourneyService>();
   final commonService = locator<CommonService>();
 
   Journey? activeJourney;
   List<Journey> previousJourneys = [];
-  bool isLoaded = false;
 
   @override
   void initState() {
@@ -32,12 +36,12 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
   void _setUpUi() {
     final all = journeyService.getAllJourney();
     activeJourney = journeyService.getActiveJourney();
-    previousJourneys = all
-        .where((journey) => journey.status != JourneyStatus.onProgress)
-        .toList()
-      // Most recently started first.
-      ..sort((a, b) => b.startDate.compareTo(a.startDate));
-    isLoaded = true;
+    previousJourneys =
+        all
+            .where((journey) => journey.status != JourneyStatus.onProgress)
+            .toList()
+          // Most recently started first.
+          ..sort((a, b) => b.startDate.compareTo(a.startDate));
     _refreshState();
   }
 
@@ -69,7 +73,7 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
     );
     if (shouldRemove != true) return;
     await journeyService.deleteJourney(journey.key);
-    Fluttertoast.showToast(msg: "Journey removed");
+    showSuccessToast("Journey removed");
     _setUpUi();
   }
 
@@ -97,17 +101,11 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: BACKGROUND,
-      appBar: AppBar(
-        foregroundColor: TEXT_PRIMARY,
-        title: const Text("Journey Management"),
-        backgroundColor: BACKGROUND,
-        scrolledUnderElevation: 0,
-      ),
-      body: !isLoaded
-          ? LoadingPage()
-          : SingleChildScrollView(
+    super.build(context);
+    return RefreshIndicator(
+            onRefresh: () async => _setUpUi(),
+            child: SingleChildScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
               child: Padding(
                 padding: EdgeInsets.all(14.0.w),
                 child: Column(
@@ -132,7 +130,7 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
                 ),
               ),
             ),
-    );
+          );
   }
 
   Widget _sectionTitle(String title) {
@@ -194,7 +192,9 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
                         vertical: 4.h,
                       ),
                       decoration: BoxDecoration(
-                        color: _statusColor(journey.status).withOpacity(0.12),
+                        color: _statusColor(
+                          journey.status,
+                        ).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20.r),
                       ),
                       child: Text(
@@ -220,6 +220,11 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
                     "${journey.caloriesChangeAchieved.round()} Cal",
                   ),
                   _statRow("Steps walked", "${journey.stepsWalked}"),
+                  _statRow("Days logged", "${journey.logs.length}"),
+                  _statRow(
+                    "Target weight",
+                    "${journeyService.getJourneyGoal(journey).targetWeight} kg",
+                  ),
                   if (journey.lastUpdated != null)
                     _statRow(
                       "Last updated",

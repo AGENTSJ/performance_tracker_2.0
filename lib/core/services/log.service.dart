@@ -46,6 +46,14 @@ class LogService {
     await _repository.removeAllLogs();
   }
 
+  /// Logs older than this are deleted when the app starts.
+  static const Duration retention = Duration(days: 10);
+
+  /// Deletes logs older than [retention]; returns how many were removed.
+  Future<int> pruneOldLogs() {
+    return _repository.removeLogsBefore(DateTime.now().subtract(retention));
+  }
+
   List<LogModel> getAllLogs() {
     return _repository.getAllLogs();
   }

@@ -51,7 +51,7 @@ class JourneyService {
     return _journeyRepo.deleteJourney(journeyId);
   }
 
-  getBadge(double percentageCompleted)
+  JourneyBadge? getBadge(double percentageCompleted)
   {
     if(percentageCompleted>=0 && percentageCompleted<25)
     {
@@ -69,6 +69,7 @@ class JourneyService {
     {
       return conquerBadge;
     }
+    return null;
   }
 
   List<Journey> getAllJourney()
