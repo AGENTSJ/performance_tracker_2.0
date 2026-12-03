@@ -36,7 +36,6 @@ class AuthService {
         .login(
           audience: Auth0Config.audience,
           scopes: const {'openid', 'profile', 'email', 'offline_access'},
-          parameters: const {'connection': Auth0Config.connection},
           useEphemeralSession: true,
         );
     _profileHint = (name: credentials.user.name, email: credentials.user.email);
