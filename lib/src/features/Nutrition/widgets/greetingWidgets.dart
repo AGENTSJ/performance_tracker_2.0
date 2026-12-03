@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
@@ -19,23 +20,26 @@ class GreetingsWidgetState extends State<GreetingsWidget>
     with AutomaticKeepAliveClientMixin {
   final String greetingPlaceHolder = "Hello there 😊 \n\nWant to know how you did today?";
   bool showWholeGreetings = false;
-  bool isGenerating = false;
   final avatarService = locator<AvatarService>();
   final commentService = locator<CommentsService>();
   @override
   bool get wantKeepAlive => true;
 
+  /// Read from [CommentsService] so a generation started before the user left
+  /// the page still shows here when they come back.
+  bool get isGenerating =>
+      widget.day != null &&
+      commentService.isGenerating(CommentKind.diet, widget.day!);
+
   handleGreetingContainerChange()async {
+    if (isGenerating) return;
     if(showWholeGreetings)
     {
       showWholeGreetings = false;
+      refreshState();
+      return;
     }
-    else
-    {
-      await handleGetGreeting();
-      showWholeGreetings = true;
-    }
-    refreshState();
+    await handleGetGreeting();
   }
 
   refreshState()
@@ -46,14 +50,45 @@ class GreetingsWidgetState extends State<GreetingsWidget>
 
   handleGetGreeting()async
   {
-    if(isGenerating) return;
-    isGenerating = true;
+    final day = widget.day;
+    if (day == null) return;
+    showWholeGreetings = true;
     refreshState();
-    await commentService.setDietComments(widget.day!);
-    isGenerating = false;
+    try {
+      await commentService.setDietComments(day);
+    } catch (e) {
+      if (mounted) showErrorToast(e);
+    }
     refreshState();
   }
-  
+
+  /// Picks up a generation still running for this day (started before the
+  /// user navigated away).
+  void _resumeIfGenerating() {
+    if (isGenerating) handleGetGreeting();
+  }
+
+  void _onGeneratingChanged() => refreshState();
+
+  @override
+  void initState() {
+    super.initState();
+    commentService.generating.addListener(_onGeneratingChanged);
+    _resumeIfGenerating();
+  }
+
+  @override
+  void didUpdateWidget(covariant GreetingsWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.day?.dayTime != widget.day?.dayTime) _resumeIfGenerating();
+  }
+
+  @override
+  void dispose() {
+    commentService.generating.removeListener(_onGeneratingChanged);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -102,7 +137,7 @@ class GreetingsWidgetState extends State<GreetingsWidget>
                           height: 75.h,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: const Color.fromARGB(190, 45, 150, 129),
+                            color: PRIMARY.withValues(alpha: 0.75),
                           ),
                         ),
                       ),

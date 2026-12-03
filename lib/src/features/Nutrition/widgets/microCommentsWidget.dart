@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_spinkit/flutter_spinkit.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
@@ -21,29 +22,66 @@ class MicroCommentsWidgetState extends State<MicroCommentsWidget> {
   bool showMicroAnalysis = false;
   final avatarService = locator<AvatarService>();
   final commentService = locator<CommentsService>();
-  bool isCommentGenerating = false;
 
-  handleGreetingContainerChange() async {
-    if (showMicroAnalysis) {
-      showMicroAnalysis = false;
-    } else {
-      if(isCommentGenerating)
-      {
-        return;
-      }
-      isCommentGenerating = true;
-      showMicroAnalysis = true;
-      setState(() {});
-      await commentService.setMicroComments(widget.day!,widget.microMap);
-      isCommentGenerating = false;
-    }
+  /// Read from [CommentsService] so a generation started before the user left
+  /// the page still shows here when they come back.
+  bool get isCommentGenerating =>
+      widget.day != null &&
+      commentService.isGenerating(CommentKind.micro, widget.day!);
 
+  void refreshState() {
+    if (!mounted) return;
     setState(() {});
   }
+
+  handleGreetingContainerChange() async {
+    if (isCommentGenerating) return;
+    if (showMicroAnalysis) {
+      showMicroAnalysis = false;
+      refreshState();
+      return;
+    }
+    await _generate();
+  }
+
+  Future<void> _generate() async {
+    final day = widget.day;
+    if (day == null) return;
+    showMicroAnalysis = true;
+    refreshState();
+    try {
+      await commentService.setMicroComments(day, widget.microMap);
+    } catch (e) {
+      if (mounted) showErrorToast(e);
+    }
+    refreshState();
+  }
+
+  /// Picks up a generation still running for this day (started before the
+  /// user navigated away).
+  void _resumeIfGenerating() {
+    if (isCommentGenerating) _generate();
+  }
+
+  void _onGeneratingChanged() => refreshState();
 
   @override
   void initState() {
     super.initState();
+    commentService.generating.addListener(_onGeneratingChanged);
+    _resumeIfGenerating();
+  }
+
+  @override
+  void didUpdateWidget(covariant MicroCommentsWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.day?.dayTime != widget.day?.dayTime) _resumeIfGenerating();
+  }
+
+  @override
+  void dispose() {
+    commentService.generating.removeListener(_onGeneratingChanged);
+    super.dispose();
   }
 
   @override
@@ -83,7 +121,7 @@ class MicroCommentsWidgetState extends State<MicroCommentsWidget> {
                           height: 75.h,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: const Color.fromARGB(190, 45, 150, 129),
+                            color: PRIMARY.withValues(alpha: 0.75),
                           ),
                         ),
                       ),

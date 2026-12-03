@@ -52,6 +52,9 @@ class FoodService {
     return _foodRepo.getAllFoods();
   }
 
+  /// Foods eaten in [meal] over the 5 days before [day], each in the amount
+  /// last logged (the most recent day wins), or all saved foods when there
+  /// are none.
   Future<List<Food>> suggestFoods(Meal meal, Day day) async {
     var currentDay = day;
     const contextLimitInDays = 5;
@@ -62,7 +65,7 @@ class FoodService {
       var date = currentDay.dayTime.subtract(Duration(days: i));
       var dayObject = await dayService.getDayDataByDate(date);
 
-      for (var currDayMeal in dayObject!.meals!) {
+      for (var currDayMeal in dayObject?.meals ?? <Meal>[]) {
         if (currDayMeal.mealName == meal.mealName) {
           for (var food in currDayMeal.foods) {
             if (!selectedFoodNames.contains(food.name)) {

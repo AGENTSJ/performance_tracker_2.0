@@ -9,6 +9,8 @@ import 'package:performance_tracker/core/services/day.service.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/foodEntry.page.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/mealTracker.dart';
+import 'package:performance_tracker/src/features/Nutrition/widgets/foodAvatar.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 
 class MealContainer extends StatefulWidget {
   final Meal meal;
@@ -101,104 +103,26 @@ class _MealContainerState extends State<MealContainer>
             ),
           ] else ...[
             Container(
+              width: double.infinity,
               decoration: BoxDecoration(
                 color: CONT_BACKGROUND,
-                borderRadius: BorderRadius.all(Radius.circular(8.r)),
+                borderRadius: BorderRadius.circular(12.r),
               ),
-              width: double.infinity,
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  ...widget.meal.foods.map(
-                    (food) => Column(
-                      children: [
-                        Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            onTap: () {
-                              handleFoodClick(food);
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                border: Border(
-                                  bottom: BorderSide(
-                                    color: BORDER_SECONDARY,
-                                  ),
-                                ),
-                                borderRadius: BorderRadius.circular(8.r),
-                              ),
-                              child: Padding(
-                                padding: EdgeInsets.all(12.0.r),
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          SizedBox(
-                                            child: Text(
-                                              food.name,
-                                              style: TextStyle(fontSize: 15.sp),
-                                            ),
-                                          ),
-                                          Text(
-                                            "${food.quantity.value.round().toString()} ${food.quantity.unit}",
-                                            textAlign: TextAlign.start,
-                                            style: TextStyle(
-                                              color: const Color.fromARGB(
-                                                255,
-                                                109,
-                                                109,
-                                                109,
-                                              ),
-                                              fontSize: 14.sp,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    Row(
-                                      children: [
-                                        SizedBox(
-                                          width: 80.w,
-                                          child: Text(
-                                            "${food.macros.calories.safe.round().toString()} Cal",
-                                            textAlign: TextAlign.right,
-                                          ),
-                                        ),
-                                        SizedBox(width: 15.w),
-                                        GestureDetector(
-                                          onTap: () {
-                                            removeFoodFromMeal(food);
-                                          },
-                                          child: Container(
-                                            decoration: BoxDecoration(color: SURFACE2,shape: BoxShape.circle),
-                                            child: Padding(
-                                              padding: EdgeInsets.all(10.0.r),
-                                              child: Icon(
-                                                FontAwesomeIcons.xmark,
-                                                color: Colors.grey,
-                                                size: 15.w,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12.r),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < widget.meal.foods.length; i++) ...[
+                      _foodRow(widget.meal.foods[i]),
+                      if (i < widget.meal.foods.length - 1)
+                        Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: BORDER_SECONDARY,
                         ),
-                        // SizedBox(height: 20.h),
-                      ],
-                    ),
-                  ),
-                ],
+                    ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -207,24 +131,111 @@ class _MealContainerState extends State<MealContainer>
     );
   }
 
-  handleNavigation() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) =>
-            MealTrackerPage(meal: widget.meal, day: widget.day),
+  /// A compact row: initial avatar, name over amount, kcal, remove.
+  Widget _foodRow(Food food) {
+    final qty = food.quantity.value.safe;
+    final qtyText = qty >= 10 || qty == qty.roundToDouble()
+        ? qty.round().toString()
+        : qty.toStringAsFixed(1);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => handleFoodClick(food),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(12.w, 8.h, 6.w, 8.h),
+          child: Row(
+            children: [
+              FoodAvatar(name: food.name, size: 32),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      food.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w500,
+                        color: TEXT_PRIMARY,
+                      ),
+                    ),
+                    SizedBox(height: 1.h),
+                    Text(
+                      '$qtyText ${food.quantity.unit}',
+                      style: TextStyle(fontSize: 12.sp, color: TEXT_SECONDARY),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: 8.w),
+              Text(
+                '${food.macros.calories.safe.round()} kcal',
+                style: TextStyle(
+                  fontSize: 13.sp,
+                  fontWeight: FontWeight.w600,
+                  color: TEXT_PRIMARY,
+                ),
+              ),
+              SizedBox(
+                width: 36.w,
+                height: 36.w,
+                child: IconButton(
+                  onPressed: () => removeFoodFromMeal(food),
+                  tooltip: 'Remove',
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    FontAwesomeIcons.xmark,
+                    size: 13.w,
+                    color: TEXT_SECONDARY,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
+  }
+
+  /// True while a pushed page is open, so a quick second tap can't push
+  /// the same page again.
+  bool _navigating = false;
+
+  handleNavigation() async {
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) =>
+              MealTrackerPage(meal: widget.meal, day: widget.day),
+        ),
+      );
+    } finally {
+      _navigating = false;
+    }
     if (!mounted) return;
     setState(() {
       setCalories(true);
     });
   }
 
-  removeFoodFromMeal(Food food) {
+  Future<void> removeFoodFromMeal(Food food) async {
+    final previousFoods = widget.meal.foods;
     setState(() {
       widget.meal.foods = widget.meal.foods.where((e) => e != food).toList();
-      dayService.updateDayData(widget.day);
+    });
+    try {
+      await dayService.updateDayData(widget.day);
+    } catch (e) {
+      widget.meal.foods = previousFoods;
+      showErrorToast(e);
+    }
+    if (!mounted) return;
+    setState(() {
       setCalories(true);
     });
   }
@@ -240,15 +251,29 @@ class _MealContainerState extends State<MealContainer>
   }
 
   handleFoodClick(Food food) async {
-    await Future.delayed(Duration(milliseconds: 150));
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => FoodEntryPage(food: food, isCreateMode: false),
-      ),
-    );
-    dayService.updateDayData(widget.day);
-    setCalories(true);
-    setState(() {});
+    if (_navigating) return;
+    _navigating = true;
+    try {
+      // Lets the tap ripple show before the page covers it.
+      await Future.delayed(Duration(milliseconds: 150));
+      if (!mounted) return;
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => FoodEntryPage(
+            food: food,
+            isCreateMode: false,
+            meal: widget.meal,
+            day: widget.day,
+          ),
+        ),
+      );
+    } finally {
+      _navigating = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      setCalories(true);
+    });
   }
 }
