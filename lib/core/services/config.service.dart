@@ -38,7 +38,7 @@ class ConfigService {
       BORDER_PRIMARY = const Color.fromARGB(255, 88, 88, 88);
       BORDER_SECONDARY = const Color.fromARGB(255, 60, 60, 60);
     } else {
-      PRIMARY = const Color(0xff069DFB);
+      PRIMARY = const Color(0xff4F83CC);
       BACKGROUND = const Color.fromARGB(255, 243, 243, 243);
       SURFACE = const Color(0xFFF5F9FD);
       SURFACE2 = const Color.fromARGB(255, 255, 255, 255);

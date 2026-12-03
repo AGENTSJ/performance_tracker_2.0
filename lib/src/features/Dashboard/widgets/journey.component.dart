@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -36,8 +35,6 @@ class _JourneyComponentState extends State<JourneyComponent> {
   var userService = locator<UserService>();
   var userGoalService = locator<UserGoalsService>();
   var commonService = locator<CommonService>();
-  final rumColor = Color(0xFF8B0000);
-  final Color goldColor = Color(0xFFFFD700);
   Journey? currentJourney;
   User? user;
   UserGoal? goal;
@@ -46,7 +43,6 @@ class _JourneyComponentState extends State<JourneyComponent> {
   int stepsTotal = 0;
   double caloriesAchievePercent = 0;
   double stepAchievePercent = 0;
-  JourneyBadge? currentBadge;
   bool isLoaded = false;
   Object? loadError;
   double journeyCompleted = 0;
@@ -136,8 +132,6 @@ class _JourneyComponentState extends State<JourneyComponent> {
               .roundToDouble()
               .clamp(0, 100);
     journeyCompleted = (caloriesAchievePercent + stepAchievePercent) / 2;
-    currentBadge =
-        journeyService.getBadge(journeyCompleted) ?? journeyService.conquerBadge;
   }
 
   handleStopJourney() async {
@@ -275,442 +269,524 @@ class _JourneyComponentState extends State<JourneyComponent> {
     widget.onChange?.call(journey);
   }
 
-  List<PieChartSectionData> _getSections() {
-    return [
-      PieChartSectionData(
-        color: PRIMARY,
-        value: journeyCompleted,
-        title: '',
-        radius: 10.r,
-        titleStyle: TextStyle(color: SURFACE, fontWeight: FontWeight.bold),
-      ),
-      PieChartSectionData(
-        color: BORDER_PRIMARY,
-        value: (100 - journeyCompleted).clamp(0, 100),
-        title: '',
-        radius: 10.r,
-        titleStyle: TextStyle(color: SURFACE, fontWeight: FontWeight.bold),
-      ),
-    ];
-  }
-
   refreshState() {
     if (!mounted) return;
     setState(() {});
   }
 
+  String get _modeLabel => switch (mode) {
+    JourneyMode.cut => 'Cut',
+    JourneyMode.bulk => 'Bulk',
+    JourneyMode.maintenance => 'Maintain',
+  };
+
+  IconData get _modeIcon => switch (mode) {
+    JourneyMode.cut => Icons.trending_down_rounded,
+    JourneyMode.bulk => Icons.trending_up_rounded,
+    JourneyMode.maintenance => Icons.balance_rounded,
+  };
+
+  /// 1 on the day the journey started.
+  int get _dayNumber {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final start = DateUtils.dateOnly(currentJourney!.startDate.toLocal());
+    return (today.difference(start).inDays + 1).clamp(1, 1 << 30);
+  }
+
+  /// 12345 -> "12,345".
+  String _fmt(num n) => n.round().toString().replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'),
+    (_) => ',',
+  );
+
+  BoxDecoration get _cardDecoration => BoxDecoration(
+    color: SURFACE2,
+    borderRadius: BorderRadius.circular(8.r),
+  );
+
+  ButtonStyle _buttonStyle({
+    required Color background,
+    required Color foreground,
+  }) => FilledButton.styleFrom(
+    backgroundColor: background,
+    foregroundColor: foreground,
+    elevation: 0,
+    padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 12.w),
+    textStyle: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w600),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8.r)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isLoaded) return LoadingPage();
+    if (loadError != null) {
+      return Container(
+        decoration: _cardDecoration,
+        height: 220.h,
+        child: ErrorRetryView(
+          error: loadError!,
+          onRetry: () {
+            setState(() => isLoaded = false);
+            setupUi();
+          },
+        ),
+      );
+    }
+    if (currentJourney == null) return _buildIntro();
+    return _buildActive(currentJourney!);
+  }
+
+  Widget _buildIntro() {
+    return Container(
+      decoration: _cardDecoration,
+      padding: EdgeInsets.all(14.r),
+      child: Column(
+        children: [
+          JourneyIntroduction(),
+          SizedBox(height: 14.h),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: () => handleCreateJourney(),
+              icon: Icon(Icons.flag_rounded, size: 18.sp),
+              label: Text('Start Journey'),
+              style: _buttonStyle(
+                background: PRIMARY,
+                foreground: Colors.white,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActive(Journey journey) {
+    final finished = didJourneyFinished();
+    // Beginner, Pro, Advanced or Conquer, by overall progress.
+    final tier =
+        journeyService.getBadge(journeyCompleted) ?? journeyService.conquerBadge;
+    final achieved = journey.caloriesChangeAchieved;
+    final caloriesLeft = (caloriesTotal - achieved).clamp(0, double.infinity);
+    final stepsLeft = (stepsTotal - journey.stepsWalked).clamp(
+      0,
+      double.infinity,
+    );
+
+    return Container(
+      width: double.infinity,
+      decoration: _cardDecoration,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Header and progress ring, on a soft brand tint.
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  PRIMARY.withValues(alpha: 0.12),
+                  PRIMARY.withValues(alpha: 0.02),
+                ],
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(14.w, 6.h, 4.w, 16.h),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Your Journey',
+                      style: TextStyle(
+                        fontSize: 16.sp,
+                        fontWeight: FontWeight.w600,
+                        color: TEXT_PRIMARY,
+                      ),
+                    ),
+                    SizedBox(width: 8.w),
+                    _JourneyPill(
+                      icon: _modeIcon,
+                      label: _modeLabel,
+                      color: PRIMARY,
+                    ),
+                    const Spacer(),
+                    // Keeps the row's height when the menu is hidden.
+                    SizedBox(
+                      height: 40.r,
+                      child: finished
+                          ? null
+                          : PopupMenuButton<String>(
+                              icon: Icon(
+                                Icons.more_horiz_rounded,
+                                color: TEXT_SECONDARY,
+                              ),
+                              color: SURFACE2,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8.r),
+                              ),
+                              onSelected: (value) {
+                                if (value == 'stop') handleStopJourney();
+                              },
+                              itemBuilder: (context) => [
+                                PopupMenuItem(
+                                  value: 'stop',
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.stop_circle_outlined,
+                                        size: 18.sp,
+                                        color: Colors.redAccent,
+                                      ),
+                                      SizedBox(width: 10.w),
+                                      Text(
+                                        'Stop journey',
+                                        style: TextStyle(
+                                          color: Colors.redAccent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                Row(
+                  children: [
+                    _ProgressRing(
+                      percent: journeyCompleted,
+                      size: 96.r,
+                    ),
+                    SizedBox(width: 18.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (finished)
+                            Text(
+                              'Goal reached \u{1F389}',
+                              style: TextStyle(
+                                fontSize: 22.sp,
+                                fontWeight: FontWeight.w700,
+                                color: TEXT_PRIMARY,
+                              ),
+                            )
+                          else
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(
+                                  _fmt(estimatedDays),
+                                  style: TextStyle(
+                                    fontSize: 32.sp,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w700,
+                                    color: TEXT_PRIMARY,
+                                  ),
+                                ),
+                                SizedBox(width: 6.w),
+                                Text(
+                                  estimatedDays == 1
+                                      ? 'day to go'
+                                      : 'days to go',
+                                  style: TextStyle(
+                                    fontSize: 14.sp,
+                                    fontWeight: FontWeight.w500,
+                                    color: TEXT_SECONDARY,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          SizedBox(height: 4.h),
+                          Text(
+                            'Day $_dayNumber of your journey',
+                            style: TextStyle(
+                              fontSize: 12.sp,
+                              color: TEXT_TERTIARY,
+                            ),
+                          ),
+                          SizedBox(height: 10.h),
+                          _JourneyPill(
+                            icon: Icons.military_tech_rounded,
+                            label: tier.title,
+                            color: const Color(0xFFB8860B),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.all(14.r),
+            child: Column(
+              children: [
+                if (isMaintenance)
+                  _JourneyMetric(
+                    icon: Icons.event_available_rounded,
+                    color: CALORIE_COLOR,
+                    label: 'Days on track',
+                    remaining: '${_fmt(estimatedDays)} to go',
+                    detail:
+                        '$adheredDays / $maintenanceTargetDays days on track',
+                    percent: caloriesAchievePercent,
+                  )
+                else
+                  _JourneyMetric(
+                    icon: FontAwesomeIcons.fire,
+                    color: CALORIE_COLOR,
+                    label: mode == JourneyMode.cut
+                        ? 'Calories to cut'
+                        : 'Calories to gain',
+                    remaining: '${_fmt(caloriesLeft)} cal left',
+                    detail: achieved >= 0
+                        ? '${_fmt(achieved)} / ${_fmt(caloriesTotal)} cal'
+                        : '0 / ${_fmt(caloriesTotal + achieved)} cal',
+                    percent: caloriesAchievePercent,
+                  ),
+                SizedBox(height: 10.h),
+                _JourneyMetric(
+                  icon: FontAwesomeIcons.shoePrints,
+                  iconQuarterTurns: 3,
+                  color: PRIMARY,
+                  label: 'Steps',
+                  remaining: '${_fmt(stepsLeft)} left',
+                  detail:
+                      '${_fmt(journey.stepsWalked)} / ${_fmt(stepsTotal)} steps',
+                  percent: stepAchievePercent,
+                ),
+                SizedBox(height: 14.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => handleLogJourney(),
+                        icon: Icon(Icons.sync_rounded, size: 18.sp),
+                        label: Text('Sync Progress'),
+                        style: _buttonStyle(
+                          background: PRIMARY.withValues(alpha: 0.10),
+                          foreground: PRIMARY,
+                        ),
+                      ),
+                    ),
+                    if (finished) ...[
+                      SizedBox(width: 10.w),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () => handleCompleteJourney(),
+                          icon: Icon(Icons.emoji_events_rounded, size: 18.sp),
+                          label: Text('Complete'),
+                          style: _buttonStyle(
+                            background: Colors.green.shade600,
+                            foreground: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small rounded label: an icon and text in [color] on a tint of it.
+class _JourneyPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  const _JourneyPill({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13.sp, color: color),
+          SizedBox(width: 4.w),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.sp,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Overall progress as an animated ring with the percentage, counting up, in
+/// the middle.
+class _ProgressRing extends StatelessWidget {
+  final double percent;
+  final double size;
+  const _ProgressRing({required this.percent, required this.size});
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      child: !isLoaded
-          ? LoadingPage()
-          : loadError != null
-          ? Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8.r),
-                color: SURFACE2,
+      width: size,
+      height: size,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: (percent / 100).clamp(0, 1)),
+        duration: const Duration(milliseconds: 900),
+        curve: Curves.easeOutCubic,
+        builder: (context, value, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            CircularProgressIndicator(
+              value: value,
+              strokeWidth: 8.r,
+              strokeCap: StrokeCap.round,
+              color: PRIMARY,
+              backgroundColor: PRIMARY.withValues(alpha: 0.12),
+            ),
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${(value * 100).round()}%',
+                    style: TextStyle(
+                      fontSize: 22.sp,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: TEXT_PRIMARY,
+                    ),
+                  ),
+                  Text(
+                    'complete',
+                    style: TextStyle(fontSize: 10.sp, color: TEXT_SECONDARY),
+                  ),
+                ],
               ),
-              height: 220.h,
-              child: ErrorRetryView(
-                error: loadError!,
-                onRetry: () {
-                  setState(() => isLoaded = false);
-                  setupUi();
-                },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// One journey target: what is left, an animated bar and the totals.
+class _JourneyMetric extends StatelessWidget {
+  final IconData icon;
+  final int iconQuarterTurns;
+  final Color color;
+  final String label;
+  final String remaining;
+  final String detail;
+  final double percent;
+  const _JourneyMetric({
+    required this.icon,
+    this.iconQuarterTurns = 0,
+    required this.color,
+    required this.label,
+    required this.remaining,
+    required this.detail,
+    required this.percent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: SURFACE,
+        borderRadius: BorderRadius.circular(8.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 32.r,
+                height: 32.r,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: RotatedBox(
+                  quarterTurns: iconQuarterTurns,
+                  child: Icon(icon, size: 14.sp, color: color),
+                ),
               ),
-            )
-          : currentJourney == null
-          ? Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8.r),
-                color: SURFACE2,
-              ),
-              child: Padding(
-                padding: EdgeInsets.all(12.0.h),
+              SizedBox(width: 10.w),
+              Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    JourneyIntroduction(),
-                    SizedBox(height: 10.h),
-                    ElevatedButton(
-                      onPressed: () {
-                        handleCreateJourney();
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: SURFACE,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8.r),
-                        ),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                        color: TEXT_PRIMARY,
                       ),
-                      child: Text("Start Journey",style: TextStyle(color: TEXT_PRIMARY),),
+                    ),
+                    Text(
+                      remaining,
+                      style: TextStyle(fontSize: 12.sp, color: TEXT_SECONDARY),
                     ),
                   ],
                 ),
               ),
-            )
-          : Column(
-              children: [
-                Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: SURFACE2,
-                    borderRadius: BorderRadius.circular(8.r),
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.all(14.0.r),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              height: 100.h,
-                              width: 100.h,
-                              child: Stack(
-                                children: [
-                                  PieChart(
-                                    key: ValueKey(journeyCompleted),
-                                    PieChartData(
-                                      sections: _getSections(),
-                                      sectionsSpace: 0,
-                                      centerSpaceRadius: 45.r,
-                                      startDegreeOffset: -90,
-                                    ),
-                                  ),
-                                  Center(
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: Colors.transparent,
-                                        image: DecorationImage(
-                                          image: (currentBadge ?? journeyService.conquerBadge).badgeImage.image,
-                                          fit: BoxFit.contain,
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                          100.r,
-                                        ),
-                                      ),
-                                      height: 70.h,
-                                      width: 70.h,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Padding(
-                              padding: EdgeInsets.all(12.0.h),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    "$estimatedDays",
-                                    style: TextStyle(
-                                      fontSize: 20.sp,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  Text(
-                                    "Days Remaining",
-                                    style: TextStyle(
-                                      color: TEXT_SECONDARY,
-                                      fontSize: 15.sp,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 10.h),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                Icon(FontAwesomeIcons.fire, size: 15.sp,color: TEXT_SECONDARY,),
-                                SizedBox(width: 10.w),
-                                Text(
-                                  isMaintenance
-                                      ? "Days On Track"
-                                      : mode == JourneyMode.cut
-                                      ? "Calories To Cut"
-                                      : "Calories to gain",
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w500,
-                                    fontSize: 15.sp,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Text(
-                              isMaintenance
-                                  ? "$adheredDays / $maintenanceTargetDays days"
-                                  : "${(caloriesTotal - currentJourney!.caloriesChangeAchieved).clamp(0, double.infinity).round()} Cal remaining",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w500,
-                                fontSize: 12.sp,
-                                color: TEXT_SECONDARY,
-                              ),
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(vertical: 12.0.h),
-                          child: SizedBox(
-                            height: 20.h,
-                            width: double.infinity,
-                            child: RotatedBox(
-                              quarterTurns: 1,
-                              child: BarChart(
-                                key: ValueKey(caloriesAchievePercent),
-                                BarChartData(
-                                  gridData: FlGridData(show: false),
-                                  alignment: BarChartAlignment.spaceAround,
-                                  maxY: 100,
-                                  barTouchData: BarTouchData(enabled: false),
-                                  titlesData: FlTitlesData(show: false),
-                                  borderData: FlBorderData(show: false),
-                                  barGroups: [
-                                    BarChartGroupData(
-                                      x: 0,
-                                      barRods: [
-                                        BarChartRodData(
-                                          toY: caloriesAchievePercent,
-                                          color: rumColor,
-                                          width: 20.h,
-                                          borderRadius: BorderRadius.circular(
-                                            15.r,
-                                          ),
-                                          backDrawRodData:
-                                              BackgroundBarChartRodData(
-                                                show: true,
-                                                toY:
-                                                    100, // Max value for the track
-                                                color: Colors
-                                                .grey[300],
-                                              ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Text(
-                              isMaintenance
-                                  ? " $adheredDays / $maintenanceTargetDays days on track"
-                                  : " ${currentJourney!.caloriesChangeAchieved >= 0 ? currentJourney!.caloriesChangeAchieved.round() : 0} / ${currentJourney!.caloriesChangeAchieved >= 0 ? caloriesTotal.round() : (caloriesTotal + currentJourney!.caloriesChangeAchieved).round()} Cal",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w500,
-                                fontSize: 12.sp,
-                                color: TEXT_TERTIARY,
-                              ),
-                            ),
-                          ],
-                        ),
-                        // Steps
-                        SizedBox(height: 20.h),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Row(
-                              children: [
-                                RotatedBox(
-                                  quarterTurns: 3,
-                                  child: Icon(
-                                    FontAwesomeIcons.shoePrints,
-                                    size: 12.sp,
-                                    color: TEXT_SECONDARY,
-                                  ),
-                                ),
-                                SizedBox(width: 10.w),
-                                Text(
-                                  "Steps",
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w500,
-                                    fontSize: 15.sp,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            Text(
-                              "${(stepsTotal - currentJourney!.stepsWalked).clamp(0, double.infinity).round()} Steps remaining",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w500,
-                                fontSize: 12.sp,
-                                color: TEXT_SECONDARY,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Padding(
-                          padding: EdgeInsets.symmetric(vertical: 8.h),
-                          child: SizedBox(
-                            height: 20.h,
-                            child: RotatedBox(
-                              quarterTurns: 1,
-                              child: BarChart(
-                                key: ValueKey(stepAchievePercent),
-                                BarChartData(
-                                  gridData: FlGridData(show: false),
-                                  alignment: BarChartAlignment.spaceAround,
-                                  maxY: 100,
-                                  barTouchData: BarTouchData(enabled: false),
-                                  titlesData: FlTitlesData(show: false),
-                                  borderData: FlBorderData(show: false),
-                                  barGroups: [
-                                    BarChartGroupData(
-                                      x: 0,
-                                      barRods: [
-                                        BarChartRodData(
-                                          toY: stepAchievePercent,
-                                          color: PRIMARY,
-                                          width: 20.h,
-                                          borderRadius: BorderRadius.circular(
-                                            15.r,
-                                          ),
-                                          backDrawRodData: BackgroundBarChartRodData(
-                                            show: true,
-                                            toY: 100, // Max value for the track
-                                            color: Colors
-                                                .grey[300], // Your track color
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        Row(
-                          children: [
-                            Text(
-                              "${currentJourney!.stepsWalked.round()} / ${stepsTotal.round()} Steps",
-                              style: TextStyle(
-                                fontWeight: FontWeight.w500,
-                                fontSize: 12.sp,
-                                color: TEXT_TERTIARY,
-                              ),
-                            ),
-                          ],
-                        ),
-                        SizedBox(height: 10.h),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: ElevatedButton(
-                                onPressed: () {
-                                  handleLogJourney();
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  elevation: 0,
-                                  backgroundColor: SURFACE2,
-                                  shape: RoundedRectangleBorder(
-                                    side: BorderSide(
-                                      color: PRIMARY,
-                                      width: 0.5,
-                                    ),
-                                    borderRadius: BorderRadius.circular(8.r),
-                                  ),
-                                ),
-                                child: Text("Sync Progress"),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (!didJourneyFinished())
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ElevatedButton(
-                                  onPressed: () {
-                                    handleStopJourney();
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    elevation: 0,
-                                    backgroundColor: SURFACE2,
-                                    shape: RoundedRectangleBorder(
-                                      side: BorderSide(
-                                        color: Colors.redAccent,
-                                        width: 0.5,
-                                      ),
-                                      borderRadius: BorderRadius.circular(8.r),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    "Stop Journey",
-                                    style: TextStyle(color: Colors.redAccent),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        if (didJourneyFinished())
-                          Row(
-                            children: [
-                              Expanded(
-                                child: ElevatedButton(
-                                  onPressed: () {
-                                    handleCompleteJourney();
-                                  },
-                                  style: ElevatedButton.styleFrom(
-                                    elevation: 0,
-                                    backgroundColor: SURFACE2,
-                                    shape: RoundedRectangleBorder(
-                                      side: BorderSide(
-                                        color: Colors.green,
-                                        width: 0.5,
-                                      ),
-                                      borderRadius: BorderRadius.circular(8.r),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    "Complete Journey",
-                                    style: TextStyle(color: Colors.green),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        // SizedBox(height: 20.h),
-                        // Container(
-                        //   decoration: BoxDecoration(
-                        //     color: SURFACE,
-                        //     borderRadius: BorderRadius.circular(8.r),
-                        //   ),
-                        //   child: Padding(
-                        //     padding: EdgeInsets.all(8.0.r),
-                        //     child: Row(
-                        //       children: [
-                        //         Expanded(
-                        //           child: Text(
-                        //             "Congratulations on completing your fitness journey! 💪🔥\nYou've pushed through the limits, stayed consistent, and proved that dedication transforms dreams into results. Every drop of sweat, every rep, every step — it all led to this incredible achievement.",
-                        //             style: TextStyle(height: 1.8.sp),
-                        //           ),
-                        //         ),
-                        //       ],
-                        //     ),
-                        //   ),
-                        // ),
-                      ],
-                    ),
-                  ),
+              Text(
+                '${percent.round()}%',
+                style: TextStyle(
+                  fontSize: 16.sp,
+                  fontWeight: FontWeight.w700,
+                  color: color,
                 ),
-              ],
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: (percent / 100).clamp(0, 1)),
+            duration: const Duration(milliseconds: 900),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, _) => LinearProgressIndicator(
+              value: value,
+              minHeight: 8.h,
+              borderRadius: BorderRadius.circular(8.r),
+              color: color,
+              backgroundColor: color.withValues(alpha: 0.12),
             ),
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            detail,
+            style: TextStyle(fontSize: 11.sp, color: TEXT_TERTIARY),
+          ),
+        ],
+      ),
     );
   }
 }

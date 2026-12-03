@@ -90,7 +90,7 @@ class MicroCommentsWidgetState extends State<MicroCommentsWidget> {
                           height: 75.h,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: const Color.fromARGB(190, 45, 150, 129),
+                            color: PRIMARY.withValues(alpha: 0.75),
                           ),
                         ),
                       ),

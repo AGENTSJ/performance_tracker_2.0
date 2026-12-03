@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 // Light mode colors
-Color PRIMARY = Color(0xff069DFB);     // Brand Blue
+Color PRIMARY = Color(0xff4F83CC);     // Brand Blue
 Color BACKGROUND = Color.fromARGB(255, 243, 243, 243);  // White
 Color SURFACE = Color(0xFFF5F9FD);
 Color SURFACE2 = Color.fromARGB(255, 255, 255, 255);
