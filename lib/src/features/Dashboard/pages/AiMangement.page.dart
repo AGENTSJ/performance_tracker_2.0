@@ -15,7 +15,7 @@ class AimangementPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         foregroundColor: TEXT_PRIMARY,
-        title: const Text('AI Management'),
+        title: const Text('AI Settings'),
         backgroundColor: BACKGROUND,
         scrolledUnderElevation: 0,
       ),

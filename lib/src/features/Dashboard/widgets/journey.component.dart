@@ -14,7 +14,6 @@ import 'package:performance_tracker/core/services/userGoals.service.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/goals.widget.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/journeyIntroduction.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
-import 'package:performance_tracker/src/components/loading.component.dart';
 
 /// The ongoing journey's progress (computed by the backend), or an
 /// introduction with a button to start one.
@@ -318,7 +317,7 @@ class _JourneyComponentState extends State<JourneyComponent> {
 
   @override
   Widget build(BuildContext context) {
-    if (!isLoaded) return LoadingPage();
+    if (!isLoaded) return const _JourneySkeleton();
     if (loadError != null) {
       return Container(
         decoration: _cardDecoration,
@@ -404,12 +403,6 @@ class _JourneyComponentState extends State<JourneyComponent> {
                         fontWeight: FontWeight.w600,
                         color: TEXT_PRIMARY,
                       ),
-                    ),
-                    SizedBox(width: 8.w),
-                    _JourneyPill(
-                      icon: _modeIcon,
-                      label: _modeLabel,
-                      color: PRIMARY,
                     ),
                     const Spacer(),
                     // Keeps the row's height when the menu is hidden.
@@ -511,10 +504,21 @@ class _JourneyComponentState extends State<JourneyComponent> {
                             ),
                           ),
                           SizedBox(height: 10.h),
-                          _JourneyPill(
-                            icon: Icons.military_tech_rounded,
-                            label: tier.title,
-                            color: const Color(0xFFB8860B),
+                          Wrap(
+                            spacing: 6.w,
+                            runSpacing: 6.h,
+                            children: [
+                              _JourneyPill(
+                                icon: Icons.military_tech_rounded,
+                                label: tier.title,
+                                color: const Color(0xFFB8860B),
+                              ),
+                              _JourneyPill(
+                                icon: _modeIcon,
+                                label: _modeLabel,
+                                color: PRIMARY,
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -591,6 +595,252 @@ class _JourneyComponentState extends State<JourneyComponent> {
                       ),
                     ],
                   ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Pulsing placeholder laid out like the active journey card, so the
+/// dashboard doesn't jump when the journey arrives. Each bone is sized by an
+/// invisible copy of the real text or widget it stands in for.
+class _JourneySkeleton extends StatefulWidget {
+  const _JourneySkeleton();
+
+  @override
+  State<_JourneySkeleton> createState() => _JourneySkeletonState();
+}
+
+class _JourneySkeletonState extends State<_JourneySkeleton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 850),
+  )..repeat(reverse: true);
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.45,
+    end: 1,
+  ).animate(_pulse);
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  /// A placeholder exactly the size of [sizer], which is laid out but not
+  /// shown. [inset] trims the painted bone vertically (for text lines).
+  Widget _bone(
+    Widget sizer, {
+    double radius = 6,
+    bool circle = false,
+    double inset = 0,
+  }) {
+    return Stack(
+      children: [
+        IgnorePointer(child: Opacity(opacity: 0, child: sizer)),
+        Positioned.fill(
+          child: Padding(
+            padding: EdgeInsets.symmetric(vertical: inset),
+            child: FadeTransition(
+              opacity: _opacity,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: BORDER_PRIMARY.withValues(alpha: 0.6),
+                  shape: circle ? BoxShape.circle : BoxShape.rectangle,
+                  borderRadius: circle
+                      ? null
+                      : BorderRadius.circular(radius.r),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _textBone(String text, TextStyle style) =>
+      _bone(Text(text, style: style), inset: 2.h);
+
+  Widget _pillBone(String label) => _bone(
+    _JourneyPill(icon: Icons.circle, label: label, color: PRIMARY),
+    radius: 20,
+  );
+
+  Widget _metricBone(String label, String remaining, String detail) {
+    return Container(
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: SURFACE,
+        borderRadius: BorderRadius.circular(8.r),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _bone(SizedBox(width: 32.r, height: 32.r), circle: true),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _textBone(
+                      label,
+                      TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w600),
+                    ),
+                    _textBone(remaining, TextStyle(fontSize: 12.sp)),
+                  ],
+                ),
+              ),
+              _textBone(
+                '00%',
+                TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w700),
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          _bone(SizedBox(width: double.infinity, height: 8.h), radius: 8),
+          SizedBox(height: 6.h),
+          _textBone(detail, TextStyle(fontSize: 11.sp)),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: SURFACE2,
+        borderRadius: BorderRadius.circular(8.r),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  PRIMARY.withValues(alpha: 0.12),
+                  PRIMARY.withValues(alpha: 0.02),
+                ],
+              ),
+            ),
+            padding: EdgeInsets.fromLTRB(14.w, 6.h, 4.w, 16.h),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    _textBone(
+                      'Your Journey',
+                      TextStyle(fontSize: 16.sp, fontWeight: FontWeight.w600),
+                    ),
+                    const Spacer(),
+                    SizedBox(height: 40.r),
+                  ],
+                ),
+                SizedBox(height: 6.h),
+                Row(
+                  children: [
+                    _bone(SizedBox(width: 96.r, height: 96.r), circle: true),
+                    SizedBox(width: 18.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _bone(
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.baseline,
+                              textBaseline: TextBaseline.alphabetic,
+                              children: [
+                                Text(
+                                  '000',
+                                  style: TextStyle(
+                                    fontSize: 32.sp,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                SizedBox(width: 6.w),
+                                Text(
+                                  'days to go',
+                                  style: TextStyle(
+                                    fontSize: 14.sp,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            inset: 4.h,
+                          ),
+                          SizedBox(height: 4.h),
+                          _textBone(
+                            'Day 00 of your journey',
+                            TextStyle(fontSize: 12.sp),
+                          ),
+                          SizedBox(height: 10.h),
+                          Wrap(
+                            spacing: 6.w,
+                            runSpacing: 6.h,
+                            children: [
+                              _pillBone('Beginner'),
+                              _pillBone('Maintain'),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.all(14.r),
+            child: Column(
+              children: [
+                _metricBone(
+                  'Calories to cut',
+                  '00,000 cal left',
+                  '00,000 / 00,000 cal',
+                ),
+                SizedBox(height: 10.h),
+                _metricBone(
+                  'Steps',
+                  '000,000 left',
+                  '000,000 / 000,000 steps',
+                ),
+                SizedBox(height: 14.h),
+                _bone(
+                  FilledButton.icon(
+                    onPressed: () {},
+                    icon: Icon(Icons.sync_rounded, size: 18.sp),
+                    label: const Text('Sync Progress'),
+                    style: FilledButton.styleFrom(
+                      // Default min height, full width like the real row.
+                      minimumSize: const Size(double.infinity, 40),
+                      padding: EdgeInsets.symmetric(
+                        vertical: 12.h,
+                        horizontal: 12.w,
+                      ),
+                      textStyle: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  radius: 8,
                 ),
               ],
             ),

@@ -18,9 +18,10 @@ import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/goals.widget.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:performance_tracker/core/services/ai.service.dart';
+import 'package:performance_tracker/core/services/key.service.dart';
 import 'package:performance_tracker/src/features/Dashboard/pages/AiMangement.page.dart';
-import 'package:performance_tracker/src/features/Dashboard/pages/journeyManagement.page.dart';
-import 'package:performance_tracker/src/features/Nutrition/pages/foodManagement.page.dart';
+import 'package:performance_tracker/src/features/Dashboard/pages/dataManagement.page.dart';
 import 'package:performance_tracker/src/features/Dashboard/widgets/darkModeToggle.dart';
 
 class ProfilePageModule extends StatefulWidget {
@@ -35,6 +36,8 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
   final avatarService = locator<AvatarService>();
   final dataservice = locator<DataService>();
   final accountService = locator<AccountService>();
+  final aiService = locator<AiService>();
+  final keyService = locator<KeyService>();
   final nameController = TextEditingController();
   final heightController = TextEditingController();
   final weightController = TextEditingController();
@@ -48,6 +51,9 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
   Object? loadError;
   bool isExporting = false;
 
+  /// Whether a Gemini API key is saved; null until it has been checked.
+  bool? _hasAiKey;
+
   /// Bumped after a profile save so the goals card recomputes with the new
   /// body.
   int _goalsKey = 0;
@@ -59,6 +65,7 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
   void initState() {
     super.initState();
     setUpProfilePageUi();
+    _loadAiKeyStatus();
   }
 
   Future<void> setUpProfilePageUi({bool refresh = false}) async {
@@ -74,7 +81,9 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
       }
     }
     if (!isLoaded) {
-      await Future.delayed(Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS));
+      await Future.delayed(
+        Duration(milliseconds: WAITING_PERIOD_PAGE_SWITCH_MS),
+      );
     }
     isLoaded = true;
     if (mounted) setState(() {});
@@ -144,32 +153,40 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
     _markChanged();
   }
 
-  InputDecoration getInputDecoration(String label) {
+  /// Field style shared by the profile form: an icon on the left and an
+  /// optional unit on the right.
+  InputDecoration getInputDecoration(
+    String label, {
+    IconData? icon,
+    String? suffix,
+  }) {
+    OutlineInputBorder border(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8.r),
+          borderSide: BorderSide(color: color, width: width),
+        );
     return InputDecoration(
-      labelStyle: TextStyle(color: TEXT_PRIMARY),
       labelText: label,
+      labelStyle: TextStyle(color: TEXT_SECONDARY, fontSize: 13.sp),
+      prefixIcon: icon == null
+          ? null
+          : Icon(icon, size: 18.sp, color: TEXT_SECONDARY),
+      suffixText: suffix,
+      suffixStyle: TextStyle(color: TEXT_TERTIARY, fontSize: 12.sp),
       filled: true,
-      fillColor: CONT_BACKGROUND,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8.r),
-        borderSide: BorderSide(color: PRIMARY, width: 0.5.w),
+      fillColor: SURFACE,
+      isDense: true,
+      contentPadding: EdgeInsets.fromLTRB(
+        icon == null ? 12.w : 0,
+        14.h,
+        14.w,
+        14.h,
       ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8.r),
-        borderSide: BorderSide(color: PRIMARY, width: 0.5.w),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8.r),
-        borderSide: BorderSide(color: PRIMARY, width: 1.w),
-      ),
-      errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8.r),
-        borderSide: BorderSide(color: Colors.red, width: 0.5.w),
-      ),
-      focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8.r),
-        borderSide: BorderSide(color: Colors.red, width: 1.w),
-      ),
+      border: border(BORDER_PRIMARY),
+      enabledBorder: border(BORDER_PRIMARY),
+      focusedBorder: border(PRIMARY, 1.4),
+      errorBorder: border(Colors.redAccent),
+      focusedErrorBorder: border(Colors.redAccent, 1.4),
     );
   }
 
@@ -217,29 +234,15 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
                       if (user != null)
                         GoalsWidget(key: ValueKey(_goalsKey), user: user!),
                       SizedBox(height: 20.h),
-                      _accountCard(),
-                      SizedBox(height: 20.h),
                       _backupCard(),
                       SizedBox(height: 20.h),
-                      _manageCard(
-                        "Ai Management",
-                        "Manage",
-                        () => AimangementPage(),
-                      ),
+                      _aiSettingsCard(),
                       SizedBox(height: 20.h),
-                      _manageCard(
-                        "Food Management",
-                        "Manage foods",
-                        () => FoodManagementPage(),
-                      ),
+                      _dataManagementCard(),
                       SizedBox(height: 20.h),
-                      _manageCard(
-                        "Journey Management",
-                        "Manage journeys",
-                        () => JourneyManagementPage(),
-                      ),
+                      const DarkModeToggle(),
                       SizedBox(height: 20.h),
-                      DarkModeToggle(),
+                      _accountCard(),
                     ],
                   ),
                 ),
@@ -257,175 +260,330 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
           color: CONT_BACKGROUND,
           borderRadius: BorderRadius.circular(8.r),
         ),
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 15.h, horizontal: 16.w),
-          child: Column(
-            children: [
-              SizedBox(
-                width: double.infinity,
-                height: 100.h,
-                child: Center(
-                  child: Stack(
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _profileHeader(),
+            Padding(
+              padding: EdgeInsets.all(14.r),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _sectionLabel("Personal details"),
+                  SizedBox(height: 10.h),
+                  TextFormField(
+                    decoration: getInputDecoration(
+                      "Name",
+                      icon: Icons.person_outline_rounded,
+                    ),
+                    style: TextStyle(fontSize: 14.sp, color: TEXT_PRIMARY),
+                    controller: nameController,
+                    textCapitalization: TextCapitalization.words,
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                  ),
+                  SizedBox(height: 12.h),
+                  Row(
                     children: [
-                      Positioned(
-                        top: 27.h,
-                        left: 4.5.w,
-                        child: Container(
-                          width: 90.w,
-                          height: 90.h,
-                          decoration: BoxDecoration(
-                            color: PRIMARY,
-                            shape: BoxShape.circle,
+                      Expanded(
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8.r),
+                          onTap: _pickDateOfBirth,
+                          child: InputDecorator(
+                            decoration: getInputDecoration(
+                              "Date of birth",
+                              icon: Icons.cake_outlined,
+                            ),
+                            child: Text(
+                              _dateOfBirth == null
+                                  ? 'Pick'
+                                  : MaterialLocalizations.of(
+                                      context,
+                                    ).formatShortDate(_dateOfBirth!),
+                              style: TextStyle(
+                                fontSize: 14.sp,
+                                color: TEXT_PRIMARY,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      if (user?.gender == Gender.female) ...[
-                        avatarService.getGreetingAvatar(
-                          width: 100.w,
-                          height: 100.h,
+                      SizedBox(width: 10.w),
+                      Expanded(
+                        child: AppSelectFormField<Gender>(
+                          key: ValueKey('gender-$_formVersion'),
+                          value: _selectedGender,
+                          decoration: getInputDecoration(
+                            "Gender",
+                            icon: Icons.wc_rounded,
+                          ),
+                          items: [
+                            for (final gender in Gender.values)
+                              AppSelectItem(
+                                value: gender,
+                                label:
+                                    gender.name[0].toUpperCase() +
+                                    gender.name.substring(1),
+                              ),
+                          ],
+                          onChanged: (genderVal) {
+                            if (genderVal != null) _selectedGender = genderVal;
+                          },
                         ),
-                      ] else ...[
-                        avatarService.getMaleAvatar(
-                          width: 100.w,
-                          height: 100.h,
-                        ),
-                      ],
+                      ),
                     ],
                   ),
-                ),
-              ),
-              SizedBox(height: 20.h),
-              TextFormField(
-                decoration: getInputDecoration("Name"),
-                controller: nameController,
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty) ? 'Required' : null,
-              ),
-              Padding(
-                padding: EdgeInsets.only(top: 16.h, bottom: 16.h),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8.r),
-                        onTap: _pickDateOfBirth,
-                        child: InputDecorator(
+                  SizedBox(height: 18.h),
+                  _sectionLabel("Body & activity"),
+                  SizedBox(height: 10.h),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d*'),
+                            ),
+                          ],
+                          validator: (value) => validateHeight(value),
                           decoration: getInputDecoration(
-                            _dateOfBirth == null
-                                ? "Date of birth"
-                                : "Born (age ${_ageFrom(_dateOfBirth!)})",
+                            "Height",
+                            icon: Icons.height_rounded,
+                            suffix: "cm",
                           ),
-                          child: Text(
-                            _dateOfBirth == null
-                                ? 'Pick'
-                                : MaterialLocalizations.of(
-                                    context,
-                                  ).formatShortDate(_dateOfBirth!),
-                            style: TextStyle(color: TEXT_PRIMARY),
+                          style: TextStyle(
+                            fontSize: 14.sp,
+                            color: TEXT_PRIMARY,
                           ),
+                          controller: heightController,
                         ),
                       ),
-                    ),
-                    SizedBox(width: 10.w),
-                    Expanded(
-                      child: AppSelectFormField<Gender>(
-                        key: ValueKey('gender-$_formVersion'),
-                        value: _selectedGender,
-                        decoration: getInputDecoration("Gender"),
-                        items: [
-                          for (final gender in Gender.values)
-                            AppSelectItem(
-                              value: gender,
-                              label: gender.name[0].toUpperCase() +
-                                  gender.name.substring(1),
+                      SizedBox(width: 10.w),
+                      Expanded(
+                        child: TextFormField(
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d*'),
                             ),
-                        ],
-                        onChanged: (genderVal) {
-                          if (genderVal != null) _selectedGender = genderVal;
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: EdgeInsets.only(bottom: 16.h),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d*\.?\d*'),
+                          ],
+                          validator: (value) => validateWeight(value),
+                          decoration: getInputDecoration(
+                            "Weight",
+                            icon: Icons.monitor_weight_outlined,
+                            suffix: "kg",
                           ),
-                        ],
-                        validator: (value) {
-                          return validateHeight(value);
-                        },
-                        decoration: getInputDecoration("Height (Cm)"),
-                        controller: heightController,
-                      ),
-                    ),
-                    SizedBox(width: 10.w),
-                    Expanded(
-                      child: TextFormField(
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          FilteringTextInputFormatter.allow(
-                            RegExp(r'^\d*\.?\d*'),
+                          style: TextStyle(
+                            fontSize: 14.sp,
+                            color: TEXT_PRIMARY,
                           ),
-                        ],
-                        validator: (value) {
-                          return validateWeight(value);
-                        },
-                        decoration: getInputDecoration("Weight (Kg)"),
-                        controller: weightController,
+                          controller: weightController,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              AppSelectFormField<ActivityLevel>(
-                key: ValueKey('activity-$_formVersion'),
-                value: _selectedActivity,
-                decoration: getInputDecoration("Activity level"),
-                items: [
-                  for (final level in ActivityLevel.values)
-                    AppSelectItem(value: level, label: _activityLabel(level)),
-                ],
-                onChanged: (level) {
-                  if (level != null) _selectedActivity = level;
-                },
-              ),
-              if (isUserFormUpdated) ...[
-                SizedBox(height: 16.h),
-                ElevatedButton(
-                  onPressed: () {
-                    if (_formKey.currentState!.validate()) {
-                      _saveUserData();
-                    } else {
-                      showErrorToast(
-                        ApiException(code: 'LOCAL', message: 'Error in values'),
-                      );
-                    }
-                  },
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: SURFACE,
-                    elevation: 0,
-                    minimumSize: Size(double.infinity, 40.h),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8.r),
-                    ),
+                    ],
                   ),
-                  child: Text('Save'),
-                ),
-              ],
-            ],
-          ),
+                  SizedBox(height: 12.h),
+                  AppSelectFormField<ActivityLevel>(
+                    key: ValueKey('activity-$_formVersion'),
+                    value: _selectedActivity,
+                    decoration: getInputDecoration(
+                      "Activity level",
+                      icon: Icons.directions_run_rounded,
+                    ),
+                    items: [
+                      for (final level in ActivityLevel.values)
+                        AppSelectItem(
+                          value: level,
+                          label: _activityLabel(level),
+                        ),
+                    ],
+                    onChanged: (level) {
+                      if (level != null) _selectedActivity = level;
+                    },
+                  ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeInOut,
+                    child: isUserFormUpdated
+                        ? Padding(
+                            padding: EdgeInsets.only(top: 14.h),
+                            child: _profileActions(),
+                          )
+                        : const SizedBox(width: double.infinity),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
+  }
+
+  /// Avatar, name and email, with age and BMI from the form's values.
+  Widget _profileHeader() {
+    final height = double.tryParse(heightController.text) ?? user?.height ?? 0;
+    final weight = double.tryParse(weightController.text) ?? user?.weight ?? 0;
+    final bmi = height > 0 ? weight / ((height / 100) * (height / 100)) : null;
+    final name = nameController.text.trim().isEmpty
+        ? (user?.name ?? '')
+        : nameController.text.trim();
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(14.w, 14.h, 14.w, 16.h),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            PRIMARY.withValues(alpha: 0.14),
+            PRIMARY.withValues(alpha: 0.02),
+          ],
+        ),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 84.r,
+            height: 84.r,
+            child: Stack(
+              alignment: Alignment.bottomCenter,
+              children: [
+                Container(
+                  width: 76.r,
+                  height: 76.r,
+                  decoration: BoxDecoration(
+                    color: PRIMARY,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: SURFACE2, width: 3),
+                  ),
+                ),
+                if (user?.gender == Gender.female)
+                  avatarService.getGreetingAvatar(width: 84.r, height: 84.r)
+                else
+                  avatarService.getMaleAvatar(width: 84.r, height: 84.r),
+              ],
+            ),
+          ),
+          SizedBox(width: 14.w),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 18.sp,
+                    fontWeight: FontWeight.w700,
+                    color: TEXT_PRIMARY,
+                  ),
+                ),
+                if ((user?.email ?? '').isNotEmpty) ...[
+                  SizedBox(height: 2.h),
+                  Text(
+                    user!.email,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.sp, color: TEXT_SECONDARY),
+                  ),
+                ],
+                SizedBox(height: 10.h),
+                Wrap(
+                  spacing: 6.w,
+                  runSpacing: 6.h,
+                  children: [
+                    if (_dateOfBirth != null)
+                      _chip(
+                        Icons.cake_outlined,
+                        "${_ageFrom(_dateOfBirth!)} yrs",
+                      ),
+                    if (bmi != null && bmi.isFinite)
+                      _chip(
+                        Icons.monitor_heart_outlined,
+                        "BMI ${bmi.toStringAsFixed(1)}",
+                      ),
+                    _chip(
+                      Icons.directions_run_rounded,
+                      _activityLabel(_selectedActivity),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionLabel(String text) => Text(
+    text,
+    style: TextStyle(
+      fontSize: 12.sp,
+      fontWeight: FontWeight.w600,
+      color: TEXT_SECONDARY,
+      letterSpacing: 0.3,
+    ),
+  );
+
+  Widget _profileActions() {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8.r),
+    );
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton(
+            onPressed: _discardProfile,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: TEXT_PRIMARY,
+              side: BorderSide(color: BORDER_PRIMARY),
+              padding: EdgeInsets.symmetric(vertical: 12.h),
+              shape: shape,
+            ),
+            child: const Text('Discard'),
+          ),
+        ),
+        SizedBox(width: 10.w),
+        Expanded(
+          flex: 2,
+          child: FilledButton.icon(
+            onPressed: () {
+              if (_formKey.currentState!.validate()) {
+                _saveUserData();
+              } else {
+                showErrorToast(
+                  ApiException(code: 'LOCAL', message: 'Error in values'),
+                );
+              }
+            },
+            icon: Icon(Icons.check_rounded, size: 18.sp),
+            label: const Text('Save profile'),
+            style: FilledButton.styleFrom(
+              backgroundColor: PRIMARY,
+              foregroundColor: Colors.white,
+              padding: EdgeInsets.symmetric(vertical: 12.h),
+              shape: shape,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Puts the saved profile back in the form.
+  void _discardProfile() {
+    FocusScope.of(context).unfocus();
+    if (user == null) return;
+    setState(() => _fillForm(user!));
   }
 
   Widget _cardTitle(String title) => Row(
@@ -509,54 +667,131 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
     );
   }
 
+  /// Backs up and restores what stays on this device (journal, AI coach
+  /// chats and reports) as a file.
   Widget _backupCard() {
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(8.r),
+    );
     return Container(
       decoration: BoxDecoration(
         color: SURFACE2,
         borderRadius: BorderRadius.circular(8.r),
       ),
       child: Padding(
-        padding: EdgeInsets.all(14.0.r),
+        padding: EdgeInsets.all(14.r),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(height: 8.h),
-            _cardTitle("Backup"),
-            SizedBox(height: 6.h),
-            Text(
-              "Backs up what stays on this device: your journal, AI coach "
-              "chats and reports. Nutrition and training data is already in "
-              "the cloud.",
-              style: TextStyle(color: TEXT_SECONDARY, fontSize: 12.sp),
-            ),
-            SizedBox(height: 14.h),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: SURFACE),
-                  onPressed: () {
-                    handleUpload();
-                  },
-                  child: Row(
+                _cardIcon(Icons.settings_backup_restore_rounded),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(FontAwesomeIcons.download),
-                      SizedBox(width: 10.w),
-                      Text('Import'),
+                      _cardTitle("Backup"),
+                      SizedBox(height: 2.h),
+                      Text(
+                        "Save or restore what's kept on this device",
+                        style: TextStyle(
+                          color: TEXT_SECONDARY,
+                          fontSize: 12.sp,
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                SizedBox(width: 10.w),
-                TextButton(
-                  onPressed: () {
-                    handleExport();
-                  },
-                  child: Row(
+              ],
+            ),
+            SizedBox(height: 14.h),
+            Container(
+              width: double.infinity,
+              padding: EdgeInsets.all(12.r),
+              decoration: BoxDecoration(
+                color: SURFACE,
+                borderRadius: BorderRadius.circular(8.r),
+                border: Border.all(color: BORDER_PRIMARY),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    "Included in the backup",
+                    style: TextStyle(color: TEXT_SECONDARY, fontSize: 11.sp),
+                  ),
+                  SizedBox(height: 8.h),
+                  Wrap(
+                    spacing: 6.w,
+                    runSpacing: 6.h,
                     children: [
-                      Icon(FontAwesomeIcons.upload),
-                      SizedBox(width: 10.w),
-                      Text('Export'),
+                      _chip(Icons.menu_book_rounded, "Journal"),
+                      _chip(Icons.chat_bubble_outline_rounded, "Coach chats"),
+                      _chip(Icons.insights_rounded, "Reports"),
                     ],
+                  ),
+                  SizedBox(height: 10.h),
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.cloud_done_outlined,
+                        size: 14.sp,
+                        color: SUCCESS,
+                      ),
+                      SizedBox(width: 6.w),
+                      Expanded(
+                        child: Text(
+                          "Nutrition and training data is already in the cloud.",
+                          style: TextStyle(
+                            color: TEXT_SECONDARY,
+                            fontSize: 11.sp,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: 12.h),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: handleUpload,
+                    icon: Icon(Icons.file_open_outlined, size: 18.sp),
+                    label: const Text('Import'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: TEXT_PRIMARY,
+                      side: BorderSide(color: BORDER_PRIMARY),
+                      padding: EdgeInsets.symmetric(vertical: 12.h),
+                      shape: shape,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 10.w),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: isExporting ? null : handleExport,
+                    icon: isExporting
+                        ? SizedBox(
+                            width: 14.r,
+                            height: 14.r,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: PRIMARY,
+                            ),
+                          )
+                        : Icon(Icons.save_alt_rounded, size: 18.sp),
+                    label: const Text('Export'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: PRIMARY.withValues(alpha: 0.12),
+                      foregroundColor: PRIMARY,
+                      disabledBackgroundColor: PRIMARY.withValues(alpha: 0.06),
+                      padding: EdgeInsets.symmetric(vertical: 12.h),
+                      shape: shape,
+                    ),
                   ),
                 ),
               ],
@@ -567,42 +802,334 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
     );
   }
 
-  Widget _manageCard(String title, String button, Widget Function() page) {
+  Widget _chip(IconData icon, String label) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+      decoration: BoxDecoration(
+        color: PRIMARY.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13.sp, color: PRIMARY),
+          SizedBox(width: 4.w),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.sp,
+              fontWeight: FontWeight.w600,
+              color: PRIMARY,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _loadAiKeyStatus() async {
+    final key = await keyService.getAiApiKey() ?? '';
+    if (!mounted) return;
+    setState(() => _hasAiKey = key.isNotEmpty);
+  }
+
+  Future<void> _openAiSettings() async {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const AimangementPage()));
+    // The key may have been added, replaced or removed there.
+    _loadAiKeyStatus();
+  }
+
+  void _openDataManagement(DataManagementTab tab) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => DataManagementPage(initialTab: tab)),
+    );
+  }
+
+  /// Key status and the models each agent uses, at a glance; taps through to
+  /// the AI settings page.
+  Widget _aiSettingsCard() {
+    final hasKey = _hasAiKey;
+    return Material(
+      color: SURFACE2,
+      borderRadius: BorderRadius.circular(8.r),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8.r),
+        onTap: _openAiSettings,
+        child: Padding(
+          padding: EdgeInsets.all(14.r),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  _cardIcon(Icons.auto_awesome_rounded),
+                  SizedBox(width: 12.w),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _cardTitle("AI Settings"),
+                        SizedBox(height: 2.h),
+                        Text(
+                          "API key, models and activity logs",
+                          style: TextStyle(
+                            color: TEXT_SECONDARY,
+                            fontSize: 12.sp,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (hasKey != null)
+                    _statusPill(
+                      hasKey ? "Key saved" : "No key",
+                      hasKey ? SUCCESS : ACCENT,
+                    ),
+                ],
+              ),
+              SizedBox(height: 14.h),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 4.h),
+                decoration: BoxDecoration(
+                  color: SURFACE,
+                  borderRadius: BorderRadius.circular(8.r),
+                  border: Border.all(color: BORDER_PRIMARY),
+                ),
+                child: Column(
+                  children: [
+                    _modelRow(
+                      Icons.chat_bubble_outline_rounded,
+                      "Chat model",
+                      aiService.selectedModelNotifier,
+                    ),
+                    Divider(height: 1, thickness: 1, color: BORDER_SECONDARY),
+                    _modelRow(
+                      FontAwesomeIcons.gears,
+                      "Act model",
+                      aiService.selectedActModelNotifier,
+                    ),
+                  ],
+                ),
+              ),
+              if (hasKey == false) ...[
+                SizedBox(height: 10.h),
+                Text(
+                  "Add a Gemini API key to use the coach, AI food creator and "
+                  "summaries.",
+                  style: TextStyle(color: ACCENT, fontSize: 12.sp),
+                ),
+              ],
+              SizedBox(height: 12.h),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Text(
+                    "Open settings",
+                    style: TextStyle(
+                      color: PRIMARY,
+                      fontSize: 13.sp,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: PRIMARY,
+                    size: 20.sp,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _modelRow(IconData icon, String label, ValueNotifier<String> model) {
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 8.h),
+      child: Row(
+        children: [
+          Icon(icon, size: 14.sp, color: TEXT_SECONDARY),
+          SizedBox(width: 8.w),
+          Text(
+            label,
+            style: TextStyle(color: TEXT_SECONDARY, fontSize: 12.sp),
+          ),
+          SizedBox(width: 12.w),
+          Expanded(
+            child: ValueListenableBuilder<String>(
+              valueListenable: model,
+              builder: (context, value, _) => Text(
+                AiService.modelLabel(value),
+                textAlign: TextAlign.end,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: PRIMARY,
+                  fontSize: 12.sp,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Foods and journeys, each opening its tab of the data management page.
+  Widget _dataManagementCard() {
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8.r),
         color: SURFACE2,
+        borderRadius: BorderRadius.circular(8.r),
       ),
       child: Padding(
-        padding: EdgeInsets.all(8.0.r),
+        padding: EdgeInsets.all(14.r),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _cardTitle(title),
-            SizedBox(height: 20.h),
             Row(
               children: [
+                _cardIcon(Icons.folder_open_rounded),
+                SizedBox(width: 12.w),
                 Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: SURFACE2,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadiusGeometry.circular(8.r),
-                        side: BorderSide(color: PRIMARY),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _cardTitle("Data Management"),
+                      SizedBox(height: 2.h),
+                      Text(
+                        "Your food library and journeys",
+                        style: TextStyle(
+                          color: TEXT_SECONDARY,
+                          fontSize: 12.sp,
+                        ),
                       ),
-                    ),
-                    onPressed: () {
-                      Navigator.of(
-                        context,
-                      ).push(MaterialPageRoute(builder: (context) => page()));
-                    },
-                    child: Text(button),
+                    ],
                   ),
                 ),
               ],
             ),
+            SizedBox(height: 14.h),
+            Container(
+              decoration: BoxDecoration(
+                color: SURFACE,
+                borderRadius: BorderRadius.circular(8.r),
+                border: Border.all(color: BORDER_PRIMARY),
+              ),
+              child: Column(
+                children: [
+                  _dataRow(
+                    Icons.restaurant_menu_rounded,
+                    "Foods",
+                    "Search and delete foods you created",
+                    DataManagementTab.food,
+                  ),
+                  Divider(height: 1, thickness: 1, color: BORDER_SECONDARY),
+                  _dataRow(
+                    Icons.flag_rounded,
+                    "Journeys",
+                    "Your active journey and past journeys",
+                    DataManagementTab.journey,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _dataRow(
+    IconData icon,
+    String title,
+    String subtitle,
+    DataManagementTab tab,
+  ) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8.r),
+        onTap: () => _openDataManagement(tab),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+          child: Row(
+            children: [
+              Icon(icon, size: 18.sp, color: PRIMARY),
+              SizedBox(width: 12.w),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        color: TEXT_PRIMARY,
+                        fontSize: 13.sp,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      subtitle,
+                      style: TextStyle(color: TEXT_SECONDARY, fontSize: 11.sp),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(
+                Icons.chevron_right_rounded,
+                color: TEXT_SECONDARY,
+                size: 20.sp,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _cardIcon(IconData icon) {
+    return Container(
+      padding: EdgeInsets.all(9.r),
+      decoration: BoxDecoration(
+        color: PRIMARY.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(10.r),
+      ),
+      child: Icon(icon, color: PRIMARY, size: 18.sp),
+    );
+  }
+
+  Widget _statusPill(String label, Color color) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 4.h),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6.r,
+            height: 6.r,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          SizedBox(width: 5.w),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.sp,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -639,13 +1166,13 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
 
   Future<void> handleExport() async {
     if (isExporting) return;
-    isExporting = true;
+    setState(() => isExporting = true);
     try {
       await dataservice.exportData();
     } catch (e) {
       showErrorToast(e);
     } finally {
-      isExporting = false;
+      if (mounted) setState(() => isExporting = false);
     }
   }
 
@@ -672,7 +1199,8 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
   static int _ageFrom(DateTime dob) {
     final now = DateTime.now();
     var age = now.year - dob.year;
-    if (now.month < dob.month || (now.month == dob.month && now.day < dob.day)) {
+    if (now.month < dob.month ||
+        (now.month == dob.month && now.day < dob.day)) {
       age--;
     }
     return age;

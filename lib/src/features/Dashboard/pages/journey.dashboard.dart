@@ -389,7 +389,7 @@ class _ActivityPageState extends State<ActivityPage> {
                                   child: Row(
                                     children: [
                                       Text(
-                                        "Track",
+                                        "Journey Timeline",
                                         style: TextStyle(
                                           fontWeight: FontWeight.w500,
                                           fontSize: 16.sp,
