@@ -11,6 +11,7 @@ import 'package:performance_tracker/core/services/ai.service.dart';
 import 'package:performance_tracker/core/services/day.service.dart';
 import 'package:performance_tracker/src/features/Nutrition/services/foods.service.dart';
 import 'package:performance_tracker/src/features/Nutrition/pages/foodEntry.page.dart';
+import 'package:performance_tracker/src/features/Nutrition/widgets/foodAvatar.dart';
 import 'package:performance_tracker/src/features/Nutrition/widgets/foodDescriptionPopUp.dart';
 import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
@@ -774,7 +775,7 @@ class _FoodTile extends StatelessWidget {
           padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
           child: Row(
             children: [
-              _FoodAvatar(name: food.name),
+              FoodAvatar(name: food.name),
               SizedBox(width: 12.w),
               Expanded(
                 child: Column(
@@ -840,46 +841,6 @@ class _FoodTile extends StatelessWidget {
               trailing,
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The food's initial on a tint picked from its name, so a list of foods
-/// reads at a glance.
-class _FoodAvatar extends StatelessWidget {
-  final String name;
-  const _FoodAvatar({required this.name});
-
-  static const _tints = [
-    PROTEIN_COLOR,
-    CARBS_COLOR,
-    FAT_COLOR,
-    FIBER_COLOR,
-    ACCENT,
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final trimmed = name.trim();
-    final initial = trimmed.isEmpty ? '?' : trimmed[0].toUpperCase();
-    final tint =
-        _tints[trimmed.codeUnits.fold<int>(0, (a, c) => a + c) % _tints.length];
-    return Container(
-      width: 44.w,
-      height: 44.w,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(12.r),
-      ),
-      child: Text(
-        initial,
-        style: TextStyle(
-          fontSize: 18.sp,
-          fontWeight: FontWeight.w700,
-          color: tint,
         ),
       ),
     );
