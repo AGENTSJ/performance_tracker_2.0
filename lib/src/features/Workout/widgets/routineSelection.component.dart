@@ -73,8 +73,10 @@ class _RoutineSelectionState extends State<RoutineSelection> {
 
   handleSaveRoutine(Routine selectedRoutine) async {
     var workouts = await routineService.getRoutinesWorkouts(selectedRoutine);
-    widget.selectedWorkouts.addAll([...workouts]);
     if (!mounted) return;
+    // Skip workouts that are already selected.
+    final present = widget.selectedWorkouts.map((w) => w.key).toSet();
+    widget.selectedWorkouts.addAll(workouts.where((w) => present.add(w.key)));
     Navigator.of(context).pop();
   }
 }

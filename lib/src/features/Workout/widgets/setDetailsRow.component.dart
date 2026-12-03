@@ -4,6 +4,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
@@ -61,37 +62,50 @@ class SetDetailRowComponentState extends State<SetDetailRowComponent> {
 
   bool get isTrackedToday => workoutService.isTrackedToday(widget.set);
 
+  /// True while a save for this row is in flight; shows an inline spinner.
   bool _busy = false;
 
   Future<void> handleTrack() async {
-    var rep = int.tryParse(trackController.text);
-    if (rep == null || _busy) {
+    var rep = int.tryParse(trackController.text.trim());
+    if (_busy) return;
+    if (rep == null || rep <= 0 || rep > 1000) {
+      Fluttertoast.showToast(msg: "Enter reps between 1 and 1000");
       return;
     }
-    _busy = true;
+    FocusScope.of(context).unfocus();
+    setState(() => _busy = true);
     try {
       await workoutService.trackRep(widget.workout, widget.set, rep);
       setTrackValue();
+      Fluttertoast.showToast(msg: "Rep tracked");
+      widget.onSetUpdated(false);
+    } catch (e) {
+      showErrorToast(e);
     } finally {
       _busy = false;
+      refreshState();
     }
-    refreshState();
-    Fluttertoast.showToast(msg: "Rep tracked");
   }
 
   Future<void> handleClear() async {
     if (_busy) return;
-    _busy = true;
-    bool cleared;
+    setState(() => _busy = true);
     try {
-      cleared = await workoutService.clearTodayRep(widget.workout, widget.set);
+      final cleared = await workoutService.clearTodayRep(
+        widget.workout,
+        widget.set,
+      );
+      if (cleared) {
+        trackController.clear();
+        Fluttertoast.showToast(msg: "Rep cleared");
+        widget.onSetUpdated(false);
+      }
+    } catch (e) {
+      showErrorToast(e);
     } finally {
       _busy = false;
+      refreshState();
     }
-    if (!cleared) return;
-    trackController.clear();
-    refreshState();
-    Fluttertoast.showToast(msg: "Rep cleared");
   }
 
   refreshState() {
@@ -100,10 +114,20 @@ class SetDetailRowComponentState extends State<SetDetailRowComponent> {
   }
 
   void handleToggleEnable(bool val) async {
-    isEnabled = val;
-    widget.set.enabled = val;
-    await workoutService.updateWorkout(widget.workout);
-    setState(() {});
+    if (_busy) return;
+    setState(() {
+      isEnabled = val;
+      _busy = true;
+    });
+    try {
+      widget.set.enabled = val;
+      await workoutService.updateWorkout(widget.workout);
+    } catch (e) {
+      showErrorToast(e);
+    } finally {
+      _busy = false;
+      refreshState();
+    }
     // Keep the parent's "Track" (enabled-only) list in sync. No DB reload
     // needed — the flag was already mutated in-place and persisted.
     widget.onSetUpdated(false);
@@ -146,7 +170,7 @@ class SetDetailRowComponentState extends State<SetDetailRowComponent> {
                     style: SetDetailRowComponent.fieldDecor,
                     controller: trackController,
                     // Locked once tracked today; clear it to change the value.
-                    readOnly: isTrackedToday,
+                    readOnly: isTrackedToday || _busy,
                   ),
                 ),
               ),
@@ -154,6 +178,19 @@ class SetDetailRowComponentState extends State<SetDetailRowComponent> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
+                    if (_busy)
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 8.w),
+                        child: SizedBox(
+                          width: 14.w,
+                          height: 14.w,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: PRIMARY,
+                          ),
+                        ),
+                      )
+                    else
                     TextButton(
                       onPressed: isTrackedToday ? handleClear : handleTrack,
                       style: ElevatedButton.styleFrom(
@@ -220,7 +257,7 @@ class SetDetailRowComponentState extends State<SetDetailRowComponent> {
                       scale: 0.6,
                       child: Switch(
                         value: isEnabled,
-                        onChanged: handleToggleEnable,
+                        onChanged: _busy ? null : handleToggleEnable,
                       ),
                     ),
                   ],
@@ -234,7 +271,12 @@ class SetDetailRowComponentState extends State<SetDetailRowComponent> {
   }
 
   handleRemoveSet(WorkSet setToRemove) async {
-    await workoutService.removeSet(widget.workout, setToRemove);
+    try {
+      await workoutService.removeSet(widget.workout, setToRemove);
+    } catch (e) {
+      showErrorToast(e);
+      return;
+    }
     widget.onSetUpdated(true);
   }
 

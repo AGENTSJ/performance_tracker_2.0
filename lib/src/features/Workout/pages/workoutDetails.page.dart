@@ -1,13 +1,14 @@
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/routine.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/workout.service.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/addVolumeDialog.dart';
-import 'package:performance_tracker/src/features/Workout/widgets/percentDropCard.component.dart';
+import 'package:performance_tracker/src/features/Workout/pages/workoutSettings.page.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/progressChart.dart';
 import 'package:performance_tracker/src/features/Workout/widgets/setDetails.component.dart';
 
@@ -93,10 +94,15 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
     refreshState();
   }
 
-  /// [percentDrop] null resets the workout to the default drop per set.
-  handlePercentDropChanged(double? percentDrop) async {
-    widget.workout.percentDrop = percentDrop;
-    await workoutService.updateWorkout(widget.workout);
+  /// Opens the workout's settings (drop per set). They save onto the workout
+  /// directly, so a rebuild on return picks up the change (e.g. in the
+  /// progress chart).
+  handleOpenSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => WorkoutSettingsPage(workout: workout ?? widget.workout),
+      ),
+    );
     refreshState();
   }
 
@@ -109,6 +115,14 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
           backgroundColor: BACKGROUND,
           title: const Text('Workout Details'),
           scrolledUnderElevation: 0,
+          actions: [
+            if (workout != null)
+              IconButton(
+                tooltip: 'Workout settings',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: handleOpenSettings,
+              ),
+          ],
         ),
         body: Padding(
           padding: EdgeInsets.all(14.0.w),
@@ -299,12 +313,6 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                   ),
                 ),
                 SizedBox(height: 20.h),
-                // Drop per set
-                PercentDropCard(
-                  workout: widget.workout,
-                  onChanged: handlePercentDropChanged,
-                ),
-                SizedBox(height: 20.h),
                 // Notes
                 Container(
                   decoration: BoxDecoration(
@@ -349,7 +357,7 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                           decoration: InputDecoration(
                             filled: true,
                             fillColor: SURFACE,
-                            hintText: "Add some notes about this workout",
+                            hintText: "Add your notes about this workout",
                             border: OutlineInputBorder(
                               borderSide: BorderSide.none,
                             ),
@@ -475,87 +483,31 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
                                 ],
                               ),
                               if (selectedSetForProgress != null) ...[
-                                SizedBox(height: 5.h),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: DropdownButton2<WorkSet>(
-                                        isExpanded: true,
-                                        isDense: true,
-                                        value: selectedSetForProgress,
-                                        hint: Text(
-                                          'Select a set',
-                                          style: TextStyle(
-                                            fontSize: 14.sp,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                        ),
-                                        items: widget.workout.sets.map((
-                                          WorkSet workSet,
-                                        ) {
-                                          return DropdownMenuItem<WorkSet>(
-                                            value: workSet,
-                                            child: Text(
-                                              workSet.value.toString(),
-                                              style: TextStyle(
-                                                fontSize: 14.sp,
-                                                fontWeight: FontWeight.w500,
-                                                color: TEXT_PRIMARY,
-                                              ),
-                                            ),
-                                          );
-                                        }).toList(),
-                                        onChanged: (WorkSet? newValue) {
-                                          setState(() {
-                                            selectedSetForProgress = newValue;
-                                          });
-                                        },
-                                        buttonStyleData: ButtonStyleData(
-                                          height: 30.h,
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 5.w,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: SURFACE,
-                                            borderRadius: BorderRadius.circular(
-                                              8.r,
-                                            ),
-                                            border: Border.all(
-                                              color: BORDER_PRIMARY,
-                                              width: 1,
-                                            ),
-                                          ),
-                                        ),
-                                        iconStyleData: IconStyleData(
-                                          icon: Icon(
-                                            Icons.keyboard_arrow_down_rounded,
-                                            color: TEXT_SECONDARY,
-                                          ),
-                                          iconSize: 20.w,
-                                        ),
-                                        dropdownStyleData: DropdownStyleData(
-                                          padding: EdgeInsets.zero,
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(
-                                              8.r,
-                                            ),
-                                            color: SURFACE2,
-                                            border: Border.all(
-                                              color: BORDER_PRIMARY,
-                                              width: 1,
-                                            ),
-                                          ),
-                                        ),
-                                        underline: const SizedBox.shrink(),
-                                        menuItemStyleData: MenuItemStyleData(
-                                          height: 42.h,
-                                          padding: EdgeInsets.symmetric(
-                                            horizontal: 12.w,
-                                          ),
-                                        ),
+                                SizedBox(height: 8.h),
+                                AppSelect<WorkSet>(
+                                  compact: true,
+                                  value: selectedSetForProgress,
+                                  hint: 'Select a set',
+                                  // Sets can share a weight, so each one is
+                                  // numbered in the order they're listed.
+                                  items: [
+                                    for (final (i, workSet)
+                                        in widget.workout.sets.indexed)
+                                      AppSelectItem(
+                                        value: workSet,
+                                        label:
+                                            'Set ${i + 1} · ${_kg(workSet.value)} kg',
+                                        subtitle: workSet.enabled
+                                            ? 'Max ${workSet.pr} reps'
+                                            : 'Max ${workSet.pr} reps · disabled',
+                                        leading: _setNumberBadge(i + 1),
                                       ),
-                                    ),
                                   ],
+                                  onChanged: (WorkSet? newValue) {
+                                    setState(() {
+                                      selectedSetForProgress = newValue;
+                                    });
+                                  },
                                 ),
                               ],
                             ],
@@ -702,13 +654,29 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
   }
 
   void handleSetUpdated() {
+    // Keep the progress dropdown pointing at a set that still exists.
+    final sets = widget.workout.sets;
+    if (selectedSetForProgress == null ||
+        !sets.contains(selectedSetForProgress)) {
+      selectedSetForProgress = sets.isEmpty ? null : sets.first;
+    }
+    setEnabledSets();
     refreshState();
   }
 
-  handleUpdateWorkout() {
-    workout?.name = workNameController.text;
-    workout?.desc = workDescriptionController.text;
-    workoutService.updateWorkout(workout!);
+  handleUpdateWorkout() async {
+    final current = workout;
+    if (current == null) return;
+    final name = workNameController.text.trim();
+    if (name.isNotEmpty) current.name = name;
+    current.desc = workDescriptionController.text;
+    try {
+      await workoutService.updateWorkout(current);
+    } catch (e) {
+      showErrorToast(e);
+      return;
+    }
+    workNameController.text = current.name;
     isEditModeOn = false;
     isNameEdit = false;
     refreshState();
@@ -716,10 +684,14 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
 
   handleRemove() async {
     bool remove = await showConfirmation(context) ?? false;
-    if (remove) {
-      workoutService.removeWorkout(workout!);
-      Navigator.of(context).pop(true);
+    if (!remove || !mounted) return;
+    try {
+      await workoutService.removeWorkout(workout ?? widget.workout);
+    } catch (e) {
+      showErrorToast(e);
+      return;
     }
+    if (mounted) Navigator.of(context).pop(true);
   }
 
   Future<bool?> showConfirmation(BuildContext context) async {
@@ -764,4 +736,27 @@ class WorkoutDetailsPageState extends State<WorkoutDetailsPage> {
     if (!mounted) return;
     setState(() {});
   }
+
+  /// "60" for 60.0, "62.5" otherwise.
+  static String _kg(double value) => value == value.roundToDouble()
+      ? value.toInt().toString()
+      : value.toString();
+
+  Widget _setNumberBadge(int number) => Container(
+    width: 22.w,
+    height: 22.w,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: PRIMARY.withValues(alpha: 0.12),
+      shape: BoxShape.circle,
+    ),
+    child: Text(
+      '$number',
+      style: TextStyle(
+        fontSize: 11.sp,
+        fontWeight: FontWeight.w700,
+        color: PRIMARY,
+      ),
+    ),
+  );
 }

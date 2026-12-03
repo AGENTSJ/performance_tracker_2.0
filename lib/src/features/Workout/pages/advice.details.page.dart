@@ -1,8 +1,9 @@
-import 'package:dropdown_button2/dropdown_button2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/constants.ui.dart';
+import 'package:performance_tracker/src/components/app_select.dart';
+import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Workout/models/advice.model.dart';
 import 'package:performance_tracker/src/features/Workout/services/advice.service.dart';
 
@@ -29,6 +30,14 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
   late final TextEditingController statementController;
   late final TextEditingController conditionController;
   late AdviceSet adviceSet;
+  bool _saving = false;
+
+  static const _statusTitles = {
+    AdviceStatus.onGoing: 'On Going',
+    AdviceStatus.worked: 'Worked',
+    AdviceStatus.notWorked: 'Not Worked',
+  };
+
   @override
   void initState() {
     super.initState();
@@ -51,11 +60,17 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
   }
 
   void _handleSubmit() async {
+    if (_saving) return;
     final title = titleController.text.trim();
     final statement = statementController.text.trim();
     final condition = conditionController.text.trim();
 
-    if (title.isNotEmpty && statement.isNotEmpty && condition.isNotEmpty) {
+    if (title.isEmpty || statement.isEmpty || condition.isEmpty) {
+      showErrorToast('Fill in the title, advice and conditions');
+      return;
+    }
+    _saving = true;
+    try {
       adviceSet.advices.add(
         Advice(
           title: title,
@@ -64,34 +79,40 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
           date: DateTime.now(),
         ),
       );
-      await adviceService.updateAdvice(
-        adviceSet.key,
-        adviceSet,
-      );
-      widget.onUpdate();
-      Navigator.of(context).pop();
+      await adviceService.updateAdvice(adviceSet.key, adviceSet);
+    } catch (e) {
+      showErrorToast(e);
+      return;
+    } finally {
+      _saving = false;
     }
+    if (!mounted) return;
+    widget.onUpdate();
+    Navigator.of(context).pop();
   }
-  handleStatusChange(AdviceStatus value)async
-  {
-    if(widget.advice==null)return;
 
-    var valAdviceSet = await adviceService.getAdviceByStatus(value);
-    
-    adviceSet.advices.remove(widget.advice);
-    valAdviceSet.advices.add(widget.advice!);
-    await adviceService.updateAdvice(adviceSet.key, adviceSet);      
-    await adviceService.updateAdvice(valAdviceSet.key, valAdviceSet);      
+  /// In add mode the status only picks the group the new advice goes into;
+  /// an existing advice is moved to that group right away.
+  handleStatusChange(AdviceStatus value) async {
+    if (value == adviceSet.type) return;
+    final valAdviceSet = await adviceService.getAdviceByStatus(value);
+    final advice = widget.advice;
+    if (advice != null) {
+      adviceSet.advices.remove(advice);
+      valAdviceSet.advices.add(advice);
+      await adviceService.updateAdvice(adviceSet.key, adviceSet);
+      await adviceService.updateAdvice(valAdviceSet.key, valAdviceSet);
+      widget.onUpdate();
+    }
     adviceSet = valAdviceSet;
     refreshState();
   }
-  refreshState()
-  {
-    if(mounted) return;
-    setState(() {
-      
-    });
+
+  refreshState() {
+    if (!mounted) return;
+    setState(() {});
   }
+
   @override
   Widget build(BuildContext context) {
     final readonly = widget.readonly;
@@ -273,26 +294,20 @@ class _AdviceDetailsPageState extends State<AdviceDetailsPage> {
                         ),
                       ),
                       Expanded(
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton2<AdviceStatus>(
-                            isExpanded: true,
-                            hint: Text("Choose",style: TextStyle(color: TEXT_PRIMARY),),
-                            value: adviceSet.type,
-                            items: AdviceStatus.values.map((status) {
-                              return DropdownMenuItem<AdviceStatus>(
+                        child: AppSelect<AdviceStatus>(
+                          compact: true,
+                          hint: 'Choose',
+                          value: adviceSet.type,
+                          items: [
+                            for (final status in AdviceStatus.values)
+                              AppSelectItem(
                                 value: status,
-                                child: Text(status.name,style: TextStyle(color: TEXT_PRIMARY),),
-                              );
-                            }).toList(),
-                            onChanged: (value) {
-                              handleStatusChange(value!);
-                            },
-                            buttonStyleData: const ButtonStyleData(
-                              padding: EdgeInsets.symmetric(horizontal: 12),
-                              height: 40,
-                            ),
-                            menuItemStyleData: const MenuItemStyleData(height: 40),
-                          ),
+                                label: _statusTitles[status] ?? status.name,
+                              ),
+                          ],
+                          onChanged: (value) {
+                            if (value != null) handleStatusChange(value);
+                          },
                         ),
                       ),
                     ],
