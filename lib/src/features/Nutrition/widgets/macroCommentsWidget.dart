@@ -20,35 +20,66 @@ class MacroCommentsWidgetState extends State<MacroCommentsWidget> {
   bool showMacroAnalysis = false;
   final avatarService = locator<AvatarService>();
   final commentService = locator<CommentsService>();
-  bool isCommentGenerating = false;
 
-  handleAnalysis() async {
-    if (showMacroAnalysis) {
-      showMacroAnalysis = false;
-    } else {
-      if(isCommentGenerating)
-      {
-        return;
-      }
-      isCommentGenerating = true;
-      showMacroAnalysis = true;
-      setState(() {});
-      try {
-        await commentService.setMacroComments(widget.day!);
-      } catch (e) {
-        showErrorToast(e);
-      } finally {
-        isCommentGenerating = false;
-      }
-      if (!mounted) return;
-    }
+  /// Read from [CommentsService] so a generation started before the user left
+  /// the page still shows here when they come back.
+  bool get isCommentGenerating =>
+      widget.day != null &&
+      commentService.isGenerating(CommentKind.macro, widget.day!);
 
+  void refreshState() {
+    if (!mounted) return;
     setState(() {});
   }
+
+  handleAnalysis() async {
+    if (isCommentGenerating) return;
+    if (showMacroAnalysis) {
+      showMacroAnalysis = false;
+      refreshState();
+      return;
+    }
+    await _generate();
+  }
+
+  Future<void> _generate() async {
+    final day = widget.day;
+    if (day == null) return;
+    showMacroAnalysis = true;
+    refreshState();
+    try {
+      await commentService.setMacroComments(day);
+    } catch (e) {
+      if (mounted) showErrorToast(e);
+    }
+    refreshState();
+  }
+
+  /// Picks up a generation still running for this day (started before the
+  /// user navigated away).
+  void _resumeIfGenerating() {
+    if (isCommentGenerating) _generate();
+  }
+
+  void _onGeneratingChanged() => refreshState();
 
   @override
   void initState() {
     super.initState();
+    commentService.generating.addListener(_onGeneratingChanged);
+    _resumeIfGenerating();
+  }
+
+  @override
+  void didUpdateWidget(covariant MacroCommentsWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.day?.dayTime != widget.day?.dayTime) _resumeIfGenerating();
+  }
+
+  @override
+  void dispose() {
+    commentService.generating.removeListener(_onGeneratingChanged);
+    super.dispose();
   }
 
   @override
@@ -88,7 +119,7 @@ class MacroCommentsWidgetState extends State<MacroCommentsWidget> {
                           height: 75.h,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: const Color.fromARGB(190, 45, 150, 129),
+                            color: PRIMARY.withValues(alpha: 0.75),
                           ),
                         ),
                       ),

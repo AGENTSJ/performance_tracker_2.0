@@ -147,157 +147,49 @@ class TrainingModulePageState extends State<TrainingModulePage> {
                       SingleChildScrollView(
                         physics: AlwaysScrollableScrollPhysics(),
                         scrollDirection: Axis.horizontal,
-                        child: Column(
+                        child: Row(
                           children: [
-                            Row(
-                              children: [
-                                Material(
-                                  color: SURFACE2,
-                                  borderRadius: BorderRadius.circular(12.r),
-                                  child: InkWell(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => RoutinesPage(),
-                                        ),
-                                      );
-                                    },
-                                    child: SizedBox(
-                                      height: 60.h,
-                                      width: 140.w,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(14.0),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              FontAwesomeIcons.solidCalendar,
-                                              size: 16.sp,
-                                              color: TEXT_SECONDARY,
-                                            ),
-                                            SizedBox(width: 20.w),
-                                            Text(
-                                              "Routines",
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                            _manageCard(
+                              icon: FontAwesomeIcons.solidCalendar,
+                              label: "Routines",
+                              tint: PRIMARY,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => RoutinesPage(),
                                 ),
-                                SizedBox(width: 10.w),
-                                Material(
-                                  color: SURFACE2,
-                                  borderRadius: BorderRadius.circular(12.r),
-                                  child: InkWell(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => WorkoutsPage(),
-                                        ),
-                                      );
-                                    },
-                                    child: SizedBox(
-                                      height: 60.h,
-                                      width: 140.w,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(14.0),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              FontAwesomeIcons.layerGroup,
-                                              size: 16.sp,
-                                              color: TEXT_SECONDARY,
-                                            ),
-                                            SizedBox(width: 20.w),
-                                            Text(
-                                              "Workouts",
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                              ),
+                            ),
+                            SizedBox(width: 10.w),
+                            _manageCard(
+                              icon: FontAwesomeIcons.layerGroup,
+                              label: "Workouts",
+                              tint: CARBS_COLOR,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => WorkoutsPage(),
                                 ),
-                                SizedBox(width: 10.w),
-                                Material(
-                                  color: SURFACE2,
-                                  borderRadius: BorderRadius.circular(12.r),
-                                  child: InkWell(
-                                    onTap: () {
-                                      handleNavigateToAdvices();
-                                    },
-                                    child: SizedBox(
-                                      height: 60.h,
-                                      width: 140.w,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(14.0),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              FontAwesomeIcons.brain,
-                                              size: 16.sp,
-                                              color: TEXT_SECONDARY,
-                                            ),
-                                            SizedBox(width: 20.w),
-                                            Text(
-                                              "Advices",
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                              ),
+                            ),
+                            SizedBox(width: 10.w),
+                            _manageCard(
+                              icon: FontAwesomeIcons.brain,
+                              label: "Advices",
+                              tint: FIBER_COLOR,
+                              onTap: handleNavigateToAdvices,
+                            ),
+                            SizedBox(width: 10.w),
+                            _manageCard(
+                              icon: FontAwesomeIcons.fireFlameCurved,
+                              label: "Fatigue",
+                              tint: FAT_COLOR,
+                              onTap: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => FatiguePage(),
                                 ),
-                                SizedBox(width: 10.w),
-                                Material(
-                                  color: SURFACE2,
-                                  borderRadius: BorderRadius.circular(12.r),
-                                  child: InkWell(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder: (context) => FatiguePage(),
-                                        ),
-                                      );
-                                    },
-                                    child: SizedBox(
-                                      height: 60.h,
-                                      width: 140.w,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(14.0),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              FontAwesomeIcons.fireFlameCurved,
-                                              size: 16.sp,
-                                              color: TEXT_SECONDARY,
-                                            ),
-                                            SizedBox(width: 20.w),
-                                            Text(
-                                              "Fatigue",
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ],
                         ),
@@ -424,6 +316,53 @@ class TrainingModulePageState extends State<TrainingModulePage> {
     workouts.removeWhere((w) => w.id == work.id);
     collapsedIds.remove(work.id);
     setState(() {});
+  }
+
+  /// A shortcut in the Manage row: the icon sits on a soft [tint] tile.
+  Widget _manageCard({
+    required IconData icon,
+    required String label,
+    required Color tint,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: SURFACE2,
+      borderRadius: BorderRadius.circular(12.r),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12.r),
+        onTap: onTap,
+        child: SizedBox(
+          height: 60.h,
+          width: 140.w,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: 12.w),
+            child: Row(
+              children: [
+                Container(
+                  width: 34.w,
+                  height: 34.w,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: tint.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10.r),
+                  ),
+                  child: Icon(icon, size: 15.sp, color: tint),
+                ),
+                SizedBox(width: 12.w),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   var trainerService = locator<TrainerAgentService>();

@@ -27,20 +27,20 @@ class ConfigService {
   void applyTheme({required bool isDarkMode}) {
     darkThemeNotifier.value = isDarkMode;
     if (isDarkMode) {
-      PRIMARY = const Color(0xff2C5C53);
+      PRIMARY = const Color(0xff0476BC);
       BACKGROUND = const Color(0xFF181A1B);
-      SURFACE = const Color(0xFF232726);
-      SURFACE2 = const Color.fromARGB(255, 44, 49, 48);
-      CONT_BACKGROUND = const Color(0xFF222524);
+      SURFACE = const Color(0xFF242830);
+      SURFACE2 = const Color(0xFF2C313A);
+      CONT_BACKGROUND = const Color(0xFF212429);
       TEXT_PRIMARY = const Color(0xFFF3F3F3);
-      TEXT_SECONDARY = const Color.fromARGB(255, 184, 206, 206);
+      TEXT_SECONDARY = const Color(0xFFB4BCC8);
       TEXT_TERTIARY = const Color.fromARGB(255, 108, 108, 108);
       BORDER_PRIMARY = const Color.fromARGB(255, 88, 88, 88);
       BORDER_SECONDARY = const Color.fromARGB(255, 60, 60, 60);
     } else {
-      PRIMARY = const Color(0xff3E8E7E);
+      PRIMARY = const Color(0xff4F83CC);
       BACKGROUND = const Color.fromARGB(255, 243, 243, 243);
-      SURFACE = const Color(0xFFF5FAF6);
+      SURFACE = const Color(0xFFF5F9FD);
       SURFACE2 = const Color.fromARGB(255, 255, 255, 255);
       CONT_BACKGROUND = Colors.white;
       TEXT_PRIMARY = const Color(0xff1E1E1E);

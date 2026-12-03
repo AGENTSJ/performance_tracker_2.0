@@ -8,14 +8,20 @@ import 'package:performance_tracker/src/features/Dashboard/services/journey.serv
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 
-class JourneyManagementPage extends StatefulWidget {
-  const JourneyManagementPage({super.key});
+/// The active journey and past journeys (which can be removed). Shown as the
+/// Journey tab of the data management page.
+class JourneyManagementView extends StatefulWidget {
+  const JourneyManagementView({super.key});
 
   @override
-  State<JourneyManagementPage> createState() => _JourneyManagementPageState();
+  State<JourneyManagementView> createState() => _JourneyManagementViewState();
 }
 
-class _JourneyManagementPageState extends State<JourneyManagementPage> {
+class _JourneyManagementViewState extends State<JourneyManagementView>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   final journeyService = locator<JourneyService>();
   final commonService = locator<CommonService>();
 
@@ -36,11 +42,12 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
       activeJourney = all
           .where((journey) => journey.status == JourneyStatus.onProgress)
           .firstOrNull;
-      previousJourneys = all
-          .where((journey) => journey.status != JourneyStatus.onProgress)
-          .toList()
-        // Most recently started first.
-        ..sort((a, b) => b.startDate.compareTo(a.startDate));
+      previousJourneys =
+          all
+              .where((journey) => journey.status != JourneyStatus.onProgress)
+              .toList()
+            // Most recently started first.
+            ..sort((a, b) => b.startDate.compareTo(a.startDate));
       loadError = null;
     } catch (e) {
       if (!isLoaded) {
@@ -80,14 +87,10 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
       ),
     );
     if (shouldRemove != true || !mounted) return;
-    final removed = await runWithLoader(
-      context,
-      () async {
-        await journeyService.deleteJourney(journey);
-        return true;
-      },
-      message: 'Removing journey',
-    );
+    final removed = await runWithLoader(context, () async {
+      await journeyService.deleteJourney(journey);
+      return true;
+    }, message: 'Removing journey');
     if (removed != true) return;
     showSuccessToast("Journey removed");
     previousJourneys.removeWhere((j) => j.id == journey.id);
@@ -118,30 +121,23 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: BACKGROUND,
-      appBar: AppBar(
-        foregroundColor: TEXT_PRIMARY,
-        title: const Text("Journey Management"),
-        backgroundColor: BACKGROUND,
-        scrolledUnderElevation: 0,
-      ),
-      body: !isLoaded
-          ? LoadingPage()
-          : loadError != null
-          ? ErrorRetryView(
-              error: loadError!,
-              onRetry: () {
-                setState(() {
-                  isLoaded = false;
-                  loadError = null;
-                });
-                _setUpUi();
-              },
-            )
-          : RefreshIndicator(
-              onRefresh: _setUpUi,
-              child: SingleChildScrollView(
+    super.build(context);
+    return !isLoaded
+        ? LoadingPage()
+        : loadError != null
+        ? ErrorRetryView(
+            error: loadError!,
+            onRetry: () {
+              setState(() {
+                isLoaded = false;
+                loadError = null;
+              });
+              _setUpUi();
+            },
+          )
+        : RefreshIndicator(
+            onRefresh: _setUpUi,
+            child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               child: Padding(
                 padding: EdgeInsets.all(14.0.w),
@@ -167,8 +163,7 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
                 ),
               ),
             ),
-            ),
-    );
+          );
   }
 
   Widget _sectionTitle(String title) {
@@ -230,7 +225,9 @@ class _JourneyManagementPageState extends State<JourneyManagementPage> {
                         vertical: 4.h,
                       ),
                       decoration: BoxDecoration(
-                        color: _statusColor(journey.status).withValues(alpha: 0.12),
+                        color: _statusColor(
+                          journey.status,
+                        ).withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(20.r),
                       ),
                       child: Text(

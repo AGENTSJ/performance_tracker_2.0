@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:performance_tracker/DI.dart';
 import 'package:performance_tracker/core/models/day.model.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
@@ -8,7 +9,24 @@ import 'package:performance_tracker/core/services/day.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
 
+/// The AI comment summarisers: the day greeting, macro and micro analysis.
+enum CommentKind { diet, macro, micro }
+
+/// A comment being generated, and the [Day] it is generated on.
+class _InFlightComment {
+  final Day day;
+  final Future<GeneratedComment?> future;
+  _InFlightComment(this.day, this.future);
+}
+
 class CommentsService {
+  /// Keys ([CommentKind] + date) of the comments being generated right now.
+  /// Held in this singleton (in memory, not persisted) so a generation keeps
+  /// running when the user navigates away, and its widget picks it back up
+  /// (spinner, then the comment) when they return.
+  final ValueNotifier<Set<String>> generating = ValueNotifier(const {});
+  final Map<String, _InFlightComment> _inFlight = {};
+
   final aiService = locator<AiService>();
   final dayService = locator<DayService>();
   final userGoalService = locator<UserGoalsService>();
@@ -33,6 +51,55 @@ class CommentsService {
     );
   }
   
+  String _key(CommentKind kind, Day day) =>
+      "${kind.name}:${dayService.getDateString(day.dayTime)}";
+
+  /// Whether the [kind] comment of [day] is being generated.
+  bool isGenerating(CommentKind kind, Day day) =>
+      _inFlight.containsKey(_key(kind, day));
+
+  /// Runs [generate] for the [kind] comment of [day] unless one is already in
+  /// flight for that day, in which case the caller joins it. A joining caller
+  /// may hold a different [Day] object for the same date (the page was rebuilt
+  /// and refetched it), so the result is copied onto that object too.
+  Future<GeneratedComment?> _track(
+    CommentKind kind,
+    Day day,
+    Future<GeneratedComment?> Function() generate,
+  ) {
+    final key = _key(kind, day);
+    final existing = _inFlight[key];
+    if (existing != null) {
+      return existing.future.then((comment) {
+        _adoptComment(kind, existing.day, day);
+        return comment;
+      });
+    }
+    final future = generate().whenComplete(() {
+      _inFlight.remove(key);
+      generating.value = {..._inFlight.keys};
+    });
+    _inFlight[key] = _InFlightComment(day, future);
+    generating.value = {..._inFlight.keys};
+    return future;
+  }
+
+  /// Copies the [kind] comment generated on [from] to [to].
+  void _adoptComment(CommentKind kind, Day from, Day to) {
+    if (identical(from, to)) return;
+    final comments = from.comments;
+    if (comments == null) return;
+    to.comments ??= DayComments();
+    switch (kind) {
+      case CommentKind.diet:
+        to.comments!.overallDietComments = comments.overallDietComments;
+      case CommentKind.macro:
+        to.comments!.macroNutrientsComments = comments.macroNutrientsComments;
+      case CommentKind.micro:
+        to.comments!.microNutrientsComments = comments.microNutrientsComments;
+    }
+  }
+
   /// The user's goal for [day]: the goal period it falls in (else the active
   /// goal) and that day's maintenance calories.
   Future<String> _goalDescription(Day day) async
@@ -44,7 +111,10 @@ class CommentsService {
     return "User is currently at ${user.weight}kg and has a goal to reach ${goal.targetWeight}kg Todays target calories is ${userGoalService.getCalorieTarget(user, goal, maintenance).round()}";
   }
 
-  Future<GeneratedComment?> setDietComments(Day day) async
+  Future<GeneratedComment?> setDietComments(Day day) =>
+      _track(CommentKind.diet, day, () => _setDietComments(day));
+
+  Future<GeneratedComment?> _setDietComments(Day day) async
   {
     var previousComment = day.comments?.overallDietComments;
     if(previousComment == null)
@@ -139,7 +209,10 @@ class CommentsService {
     return genComment;
   }
 
-  Future<GeneratedComment?> setMacroComments(Day day) async
+  Future<GeneratedComment?> setMacroComments(Day day) =>
+      _track(CommentKind.macro, day, () => _setMacroComments(day));
+
+  Future<GeneratedComment?> _setMacroComments(Day day) async
   {
     var previousComment = day.comments?.macroNutrientsComments;
 
@@ -217,7 +290,10 @@ class CommentsService {
     return genComment;
   }
 
-  Future<GeneratedComment?> setMicroComments(Day day,Map<String, MeasuredUnit> microMap) async
+  Future<GeneratedComment?> setMicroComments(Day day, Map<String, MeasuredUnit> microMap) =>
+      _track(CommentKind.micro, day, () => _setMicroComments(day, microMap));
+
+  Future<GeneratedComment?> _setMicroComments(Day day,Map<String, MeasuredUnit> microMap) async
   {
     var previousComment = day.comments?.microNutrientsComments;
     if(previousComment == null)

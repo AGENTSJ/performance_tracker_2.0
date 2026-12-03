@@ -10,16 +10,23 @@ import 'package:performance_tracker/constants.ui.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 
-class FoodManagementPage extends StatefulWidget {
-  const FoodManagementPage({super.key});
+/// The user's food library: search, filter and delete foods. Shown as the
+/// Food tab of the data management page.
+class FoodManagementView extends StatefulWidget {
+  const FoodManagementView({super.key});
 
   @override
-  State<FoodManagementPage> createState() => _FoodManagementPageState();
+  State<FoodManagementView> createState() => _FoodManagementViewState();
 }
 
-class _FoodManagementPageState extends State<FoodManagementPage> {
+class _FoodManagementViewState extends State<FoodManagementView>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
   final foodService = locator<FoodService>();
   final searchController = TextEditingController();
+
   /// The first page of foods matching [_query]; the backend does the search.
   List<Food> _foods = [];
 
@@ -107,9 +114,7 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: CONT_BACKGROUND,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: Text('Delete food?', style: TextStyle(color: TEXT_PRIMARY)),
         content: Text(
           'Remove "${food.name}" from your food library. '
@@ -147,66 +152,58 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final foods = _foods;
-    return Scaffold(
-      backgroundColor: BACKGROUND,
-      appBar: AppBar(
-        foregroundColor: TEXT_PRIMARY,
-        title: const Text('Food Management'),
-        backgroundColor: BACKGROUND,
-        scrolledUnderElevation: 0,
-      ),
-      body: Padding(
-        padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
-        child: Column(
-          children: [
-            _searchField(),
-            SizedBox(height: 12.h),
-            _filterTabs(),
-            SizedBox(height: 12.h),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                _loading
-                    ? ''
-                    : _totalFoods > foods.length
-                    ? 'Showing ${foods.length} of $_totalFoods foods'
-                    : '${foods.length} ${foods.length == 1 ? 'food' : 'foods'}',
-                style: TextStyle(
-                  color: TEXT_SECONDARY,
-                  fontSize: 12.sp,
-                  fontWeight: FontWeight.w500,
-                ),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      child: Column(
+        children: [
+          _searchField(),
+          SizedBox(height: 12.h),
+          _filterTabs(),
+          SizedBox(height: 12.h),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              _loading
+                  ? ''
+                  : _totalFoods > foods.length
+                  ? 'Showing ${foods.length} of $_totalFoods foods'
+                  : '${foods.length} ${foods.length == 1 ? 'food' : 'foods'}',
+              style: TextStyle(
+                color: TEXT_SECONDARY,
+                fontSize: 12.sp,
+                fontWeight: FontWeight.w500,
               ),
             ),
-            SizedBox(height: 8.h),
-            Expanded(
-              child: _loading
-                  ? const Center(child: LoadingPage())
-                  : _error != null
-                  ? ErrorRetryView(error: _error!, onRetry: _loadFoods)
-                  : RefreshIndicator(
-                      color: PRIMARY,
-                      onRefresh: () => _loadFoods(silent: true),
-                      child: foods.isEmpty
-                          ? ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              children: [
-                                SizedBox(height: 100.h),
-                                _emptyState(),
-                              ],
-                            )
-                          : ListView.separated(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              padding: EdgeInsets.only(bottom: 16.h),
-                              itemCount: foods.length,
-                              separatorBuilder: (_, __) => SizedBox(height: 8.h),
-                              itemBuilder: (context, i) => _foodTile(foods[i]),
-                            ),
-                    ),
-            ),
-          ],
-        ),
+          ),
+          SizedBox(height: 8.h),
+          Expanded(
+            child: _loading
+                ? const Center(child: LoadingPage())
+                : _error != null
+                ? ErrorRetryView(error: _error!, onRetry: _loadFoods)
+                : RefreshIndicator(
+                    color: PRIMARY,
+                    onRefresh: () => _loadFoods(silent: true),
+                    child: foods.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: [
+                              SizedBox(height: 100.h),
+                              _emptyState(),
+                            ],
+                          )
+                        : ListView.separated(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: EdgeInsets.only(bottom: 16.h),
+                            itemCount: foods.length,
+                            separatorBuilder: (_, __) => SizedBox(height: 8.h),
+                            itemBuilder: (context, i) => _foodTile(foods[i]),
+                          ),
+                  ),
+          ),
+        ],
       ),
     );
   }
@@ -229,7 +226,11 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
             : IconButton(
                 onPressed: _clearSearch,
                 tooltip: 'Clear',
-                icon: Icon(Icons.close_rounded, color: TEXT_SECONDARY, size: 20.sp),
+                icon: Icon(
+                  Icons.close_rounded,
+                  color: TEXT_SECONDARY,
+                  size: 20.sp,
+                ),
               ),
         filled: true,
         fillColor: CONT_BACKGROUND,
@@ -442,7 +443,8 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
     if (_query.isNotEmpty) {
       message = 'No foods match "$_query".';
     } else if (_personalOnly) {
-      message = "You haven't created any foods yet.\n"
+      message =
+          "You haven't created any foods yet.\n"
           'Foods you add or create with AI show up here.';
     } else {
       message = 'No foods in your library yet.';
@@ -456,7 +458,11 @@ class _FoodManagementPageState extends State<FoodManagementPage> {
           Text(
             message,
             textAlign: TextAlign.center,
-            style: TextStyle(color: TEXT_SECONDARY, fontSize: 13.sp, height: 1.4),
+            style: TextStyle(
+              color: TEXT_SECONDARY,
+              fontSize: 13.sp,
+              height: 1.4,
+            ),
           ),
         ],
       ),

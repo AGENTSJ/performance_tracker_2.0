@@ -173,7 +173,7 @@ class NutritionModuleState extends State<NutritionModule> {
                           // Total calories
                           Container(
                             decoration: BoxDecoration(
-                              color: SURFACE2,
+                              color: CONT_BACKGROUND,
                               borderRadius: BorderRadius.all(
                                 Radius.circular(8.r),
                               ),
