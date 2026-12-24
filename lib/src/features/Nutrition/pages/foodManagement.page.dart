@@ -66,6 +66,7 @@ class _FoodManagementViewState extends State<FoodManagementView>
       _foods = page.items;
       _totalFoods = page.totalRecords;
       _error = null;
+      _addServerFoods(loadId, page.items);
     } catch (e) {
       if (loadId != _loadId) return;
       if (silent) {
@@ -78,7 +79,15 @@ class _FoodManagementViewState extends State<FoodManagementView>
     setState(() => _loading = false);
   }
 
-  /// Searches on the backend once the user stops typing for a moment.
+  /// Adds the server's matching foods that aren't on the device once (and
+  /// if) the server answers.
+  Future<void> _addServerFoods(int loadId, List<Food> local) async {
+    final merged = await foodService.searchServerFoods(_query, local, personalOnly: _personalOnly);
+    if (loadId != _loadId || !mounted || merged.length == local.length) return;
+    setState(() => _foods = merged);
+  }
+
+  /// Searches once the user stops typing for a moment.
   void _onSearchChanged(String value) {
     _query = value.trim();
     _searchDebounce?.cancel();

@@ -428,7 +428,13 @@ class _MealTrackerState extends State<MealTrackerPage> {
       if (searchId == _searchId) showErrorToast(e);
     }
     if (searchId != _searchId || !mounted) return;
+    // Foods on the device show at once; the server's are added when (and
+    // if) its search answers.
     searchfoods = results;
+    setState(() {});
+    final merged = await foodService.searchServerFoods(str, results, personalOnly: personalOnly);
+    if (searchId != _searchId || !mounted) return;
+    searchfoods = merged;
     fetching = false;
     setState(() {});
   }

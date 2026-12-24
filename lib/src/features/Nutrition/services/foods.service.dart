@@ -43,8 +43,9 @@ class FoodService {
   // Cancel handle for the in-flight generation (one at a time).
   CancelToken? _genCancelToken;
 
-  /// The first [pageLimit] catalog foods matching [key] (by name when blank).
-  /// With [personalOnly] only the foods the user created are searched.
+  /// The first [pageLimit] foods on the device matching [key] (by name when
+  /// blank). With [personalOnly] only the foods the user created. Fast and
+  /// offline; follow with [searchServerFoods] for the server's catalog.
   Future<List<Food>> searchFood(String key, {bool personalOnly = false}) async {
     return (await _foodRepo.getFoods(
       search: key,
@@ -52,13 +53,42 @@ class FoodService {
     )).items;
   }
 
-  /// The first [pageLimit] catalog foods matching [search], with the total
-  /// number of matches. With [personalOnly] only the user's own foods.
+  /// [local] (results of [searchFood] or [listFoods]) followed by the
+  /// server's foods matching [key] that aren't on the device, without
+  /// duplicates. Needs the backend; when it can't be reached, [local] comes
+  /// back unchanged.
+  Future<List<Food>> searchServerFoods(
+    String key,
+    List<Food> local, {
+    bool personalOnly = false,
+  }) async {
+    try {
+      final remote = await _foodRepo.searchServer(key, myFoodsOnly: personalOnly);
+      final names = {for (final f in local) f.name.toLowerCase()};
+      return [
+        ...local,
+        ...remote.where((f) => !names.contains(f.name.toLowerCase())),
+      ];
+    } catch (_) {
+      return local;
+    }
+  }
+
+  /// The first [pageLimit] foods on the device matching [search], with the
+  /// total number of matches. With [personalOnly] only the user's own foods.
   Future<Paged<Food>> listFoods({
     String search = '',
     bool personalOnly = false,
   }) {
     return _foodRepo.getFoods(search: search, myFoodsOnly: personalOnly);
+  }
+
+  /// [food] as a food stored on the device: a server search result is copied
+  /// to the device first (keeping [food]'s amount); others come back as is.
+  Future<Food> ensureLocal(Food food) async {
+    if (!food.isRemote) return food;
+    final stored = await _foodRepo.importServerFood(food);
+    return stored.clone(quantity: food.quantity.clone(), macros: food.macros.clone(), micros: food.micros.clone());
   }
 
   /// Foods eaten in [meal] over the 5 days before [day], each with the amount

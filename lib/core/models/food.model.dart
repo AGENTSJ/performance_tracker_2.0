@@ -43,6 +43,11 @@ class Food {
   /// Id of the logged-food entry when this food is part of a meal.
   int? loggedFoodId;
 
+  /// For a server food not stored on the device yet (a server search
+  /// result, [id] null): its API JSON, which FoodRepository.importServerFood
+  /// stores before the food is logged.
+  Map<String, dynamic>? serverJson;
+
   Food({
     this.id,
     this.userId,
@@ -53,6 +58,7 @@ class Food {
     this.imageUrl,
     required this.servings,
     this.loggedFoodId,
+    this.serverJson,
   });
 
   /// True for an app default food, which users can't delete.
@@ -81,12 +87,34 @@ class Food {
       quantity: quantity ?? this.quantity.clone(),
       imageUrl: imageUrl,
       servings: servings,
+      serverJson: serverJson,
     );
   }
+
+  /// This server search result as a food that isn't on the device yet: no
+  /// [id], with [json] (its API JSON) kept for importing it.
+  Food asRemote(Map<String, dynamic> json) => Food(
+    userId: userId,
+    name: name,
+    macros: macros,
+    micros: micros,
+    quantity: quantity,
+    imageUrl: imageUrl,
+    servings: servings,
+    serverJson: json,
+  );
+
+  /// Whether this is a server food not stored on the device yet.
+  bool get isRemote => id == null && serverJson != null;
 
   /// A catalog food from the API. Nutrients there are per 100 g.
   factory Food.fromApi(Map<String, dynamic> json) =>
       _fromApi(json, grams: 100);
+
+  /// A food stored on the device, given in the API's JSON shape (nutrients
+  /// per 100 g), scaled to [grams].
+  factory Food.fromStored(Map<String, dynamic> json, {double grams = 100}) =>
+      _fromApi(json, grams: grams);
 
   /// A logged food from the API: `{id, quantity, serving, food}`. Its
   /// nutrients are scaled to the grams eaten.
