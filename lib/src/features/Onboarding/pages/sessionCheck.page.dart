@@ -6,10 +6,10 @@ import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
 
-/// Shown at startup and right after login while the backend says whether
-/// this login is registered. [AccountService.restoreSession] then switches
-/// the app to the right screen. If the server can't be reached, the session
-/// is kept and the user can retry (or sign out, e.g. to change the server).
+/// Shown right after signing in to restore an account, while
+/// [AccountService.restoreSession] checks it on the server and pulls its
+/// data. It then switches the app to the right screen. If the server can't
+/// be reached, the user can retry or cancel (back to onboarding).
 class SessionCheckPage extends StatefulWidget {
   const SessionCheckPage({super.key});
 
@@ -48,9 +48,9 @@ class _SessionCheckPageState extends State<SessionCheckPage> {
                 children: [
                   Expanded(child: ErrorRetryView(error: error, onRetry: _check)),
                   TextButton(
-                    onPressed: _account.signOut,
+                    onPressed: _account.cancelRestore,
                     child: Text(
-                      'Sign out',
+                      'Cancel',
                       style: TextStyle(color: TEXT_SECONDARY, fontSize: 13.sp),
                     ),
                   ),

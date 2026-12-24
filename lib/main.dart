@@ -7,6 +7,7 @@ import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/config.service.dart';
 import 'package:performance_tracker/core/services/log.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
+import 'package:performance_tracker/core/sync/sync.service.dart';
 import 'package:performance_tracker/src/features/Dashboard/services/health.service.dart';
 import 'package:performance_tracker/src/features/Onboarding/pages/completeProfile.page.dart';
 import 'package:performance_tracker/src/features/Onboarding/pages/onboarding.page.dart';
@@ -25,6 +26,9 @@ void main() async {
   // Old AI logs are only noise; drop them without delaying startup.
   locator<LogService>().pruneOldLogs().ignore();
   locator<AccountService>().connectApiToAuth();
+  // The first screen comes from what is on the device: no network wait.
+  locator<AccountService>().start();
+  await locator<SyncService>().init();
   var config = locator<ConfigService>();
   await config.setUpTheme();
   runApp(MyApp());
@@ -60,9 +64,9 @@ class MyApp extends StatelessWidget {
   }
 }
 
-/// Shows the screen for [AccountService.state]: a session check, login,
-/// profile completion or the app. Signing out (or the server rejecting the
-/// session) goes back to login.
+/// Shows the screen for [AccountService.state]: onboarding, the sign-in to
+/// restore an account and its first sync, or the app. Signing out goes back
+/// to onboarding.
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 

@@ -236,9 +236,9 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
               ),
               SizedBox(height: 8.h),
               TextButton(
-                onPressed: _submitting ? null : _account.signOut,
+                onPressed: _submitting ? null : _account.showSignIn,
                 child: Text(
-                  'Use a different account',
+                  'Already have an account? Sign in to restore',
                   style: TextStyle(color: TEXT_SECONDARY, fontSize: 13.sp),
                 ),
               ),

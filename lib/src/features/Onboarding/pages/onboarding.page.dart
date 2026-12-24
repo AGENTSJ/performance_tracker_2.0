@@ -9,9 +9,10 @@ import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/features/Onboarding/components/onboarding.components.dart';
 
-/// The login screen: continue with Google (Auth0).
+/// The sign-in screen for restoring an account that already exists:
+/// continue with Google (Auth0). Opened from onboarding.
 ///
-/// Logging in changes [AccountService.state], and the app shell then shows
+/// Signing in changes [AccountService.state], and the app shell then shows
 /// the next screen; this page doesn't navigate itself.
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({super.key});
@@ -55,7 +56,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
             Image.asset('assets/logo3.1.png', height: 72.h),
             SizedBox(height: 16.h),
             Text(
-              'Welcome',
+              'Restore your account',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 24.sp,
@@ -65,8 +66,8 @@ class _OnboardingPageState extends State<OnboardingPage> {
             ),
             SizedBox(height: 6.h),
             Text(
-              'Your nutrition and training data is stored in the cloud. '
-              'Your journal and AI coach stay on this device.',
+              'Sign in to bring your nutrition and training data to this '
+              'device. Your journal and AI coach stay on each device.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13.sp, color: TEXT_SECONDARY),
             ),
@@ -78,10 +79,12 @@ class _OnboardingPageState extends State<OnboardingPage> {
               onPressed: _login,
             ),
             SizedBox(height: 10.h),
-            Text(
-              'New here? The same button creates your account.',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.sp, color: TEXT_SECONDARY),
+            TextButton(
+              onPressed: _busy ? null : _account.backToOnboarding,
+              child: Text(
+                'New here? Set up without an account',
+                style: TextStyle(fontSize: 12.sp, color: TEXT_SECONDARY),
+              ),
             ),
           ],
         ),

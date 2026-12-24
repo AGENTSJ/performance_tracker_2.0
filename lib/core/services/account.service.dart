@@ -6,6 +6,9 @@ import 'package:performance_tracker/core/models/user.model.dart';
 import 'package:performance_tracker/core/repositories/user.repository.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
+import 'package:performance_tracker/core/sync/sync.service.dart';
+import 'package:performance_tracker/core/sync/sync_prefs.dart';
+import 'package:performance_tracker/core/sync/sync_store.dart';
 import 'package:performance_tracker/src/features/Dashboard/services/journey.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/advice.service.dart';
 import 'package:performance_tracker/src/features/Workout/services/routine.service.dart';
@@ -13,25 +16,31 @@ import 'package:performance_tracker/src/features/Workout/services/workout.servic
 
 /// Which screen the app shows; see [AccountService.state].
 enum AuthState {
-  /// Startup, or just logged in: asking the backend whether this login is
-  /// registered.
+  /// Just signed in to restore an account: checking it on the server and
+  /// pulling its data (the first sync).
   checking,
 
-  /// No session: the login screen.
+  /// The Google sign-in screen, opened from onboarding to restore an
+  /// account that already exists.
   signedOut,
 
-  /// Logged in, but no backend user yet: the profile completion form.
+  /// No profile on this device yet: the onboarding form.
   needsProfile,
 
-  /// Logged in and registered: the app.
+  /// A profile is on the device: the app. Being signed in to Google is
+  /// optional; it is only needed to sync.
   signedIn,
 }
 
-/// Login, registration and sign-out, and the resulting [state].
+/// The device's profile, optional Google sign-in (Auth0) and the resulting
+/// [state].
 ///
-/// [loginWithGoogle] logs in with Auth0, then `GET /user/me` decides between
-/// [AuthState.signedIn] and [AuthState.needsProfile] (403
-/// USER_NOT_REGISTERED); [completeProfile] registers with `POST /user/me`.
+/// The app works without signing in: onboarding saves the profile on the
+/// device ([completeProfile]) and everything is stored locally. Signing in is
+/// only needed to sync ([SyncService]), and is asked for then; it can also be
+/// done from the Profile page ([signIn]). A user who already has an account
+/// can restore it from onboarding: [showSignIn], [loginWithGoogle], then
+/// [restoreSession] registers-or-pulls it with a first sync.
 class AccountService {
   final _api = locator<ApiClient>();
   final _auth = locator<AuthService>();
@@ -40,44 +49,64 @@ class AccountService {
   final _goalService = locator<UserGoalsService>();
 
   /// The app shell shows the screen for this state.
-  final ValueNotifier<AuthState> state = ValueNotifier(AuthState.checking);
+  final ValueNotifier<AuthState> state = ValueNotifier(AuthState.needsProfile);
 
-  /// Name and email from the Google account, to prefill profile completion.
+  /// Name and email from the Google account, to prefill onboarding.
   ProfileHint? get profileHint => _auth.profileHint;
 
-  /// Decides the screen for [AuthState.checking]: login if there's no saved
-  /// session, otherwise asks the backend whether the user is registered.
-  /// Throws if the backend can't be reached; the session is kept, so the
-  /// caller can offer a retry.
-  Future<void> restoreSession() async {
-    if (!await _auth.restore()) {
-      state.value = AuthState.signedOut;
-      return;
-    }
-    try {
-      await _userService.getUserData(refresh: true);
-      state.value = AuthState.signedIn;
-    } on ApiException catch (e) {
-      if (e.isNotRegistered) {
-        state.value = AuthState.needsProfile;
-        return;
-      }
-      // A 401 has already signed out (see connectApiToAuth).
-      if (e.isUnauthorized) return;
-      rethrow;
-    }
+  /// Picks the first screen from what is on the device; nothing waits on the
+  /// network. Call once at startup.
+  void start() {
+    state.value = _userRepo.hasUser ? AuthState.signedIn : AuthState.needsProfile;
   }
 
-  /// Opens the Google login, then checks registration (the shell runs
-  /// [restoreSession] for [AuthState.checking]). Throws
-  /// `WebAuthenticationException` if the login fails or is cancelled.
+  /// Whether the user is signed in (has a usable Google session).
+  Future<bool> isSignedIn() => _auth.restore();
+
+  /// Opens the Google sign-in without leaving the current screen (e.g. from
+  /// the Profile page). Throws `WebAuthenticationException` if it fails or
+  /// is cancelled.
+  Future<void> signIn() => _auth.login();
+
+  /// From onboarding: shows the sign-in screen to restore an account.
+  void showSignIn() => state.value = AuthState.signedOut;
+
+  /// From the sign-in screen: back to onboarding without signing in.
+  void backToOnboarding() => state.value = AuthState.needsProfile;
+
+  /// Opens the Google login, then restores the account ([restoreSession]
+  /// runs for [AuthState.checking]). Throws `WebAuthenticationException` if
+  /// the login fails or is cancelled.
   Future<void> loginWithGoogle() async {
     await _auth.login();
     state.value = AuthState.checking;
   }
 
-  /// Registers the user, then saves their first physical profile and
-  /// recommended goals, and opens the app.
+  /// After signing in to restore: an account the server knows is pulled to
+  /// the device with a first sync and the app opens; an unknown login goes to
+  /// onboarding (prefilled from the Google account). Throws if the server
+  /// can't be reached, so the caller can offer a retry.
+  Future<void> restoreSession() async {
+    try {
+      await _api.get('/user/me', timeout: const Duration(minutes: 3));
+    } on ApiException catch (e) {
+      if (!e.isNotRegistered) rethrow;
+      state.value = AuthState.needsProfile;
+      return;
+    }
+    await locator<SyncService>().sync();
+    state.value = _userRepo.hasUser ? AuthState.signedIn : AuthState.needsProfile;
+  }
+
+  /// Gives up restoring: signs out of Google and goes back to onboarding.
+  Future<void> cancelRestore() async {
+    await _auth.signOut();
+    state.value = AuthState.needsProfile;
+  }
+
+  /// Saves the user's profile on the device with their first physical
+  /// profile and recommended goals, and opens the app. Nothing is sent to
+  /// the server until the first sync.
   Future<void> completeProfile({
     required String name,
     required String email,
@@ -87,76 +116,31 @@ class AccountService {
     required double weight,
     required ActivityLevel activityLevel,
   }) async {
-    await _registerMe(name, email, gender, dateOfBirth);
-
-    // The account exists from here on, so a failing setup step doesn't stop
-    // the app from opening: the profile can be edited later and goals are
-    // created on first use.
-    try {
-      await _userRepo.addProfile(
-        height: height,
-        weight: weight,
-        activityLevel: activityLevel,
-      );
-      await _userService.getUserData(refresh: true);
-      await _goalService.resetGoals();
-    } catch (_) {
-      // See above.
-    }
+    await _userRepo.registerMe(name: name, email: email, gender: gender, dateOfBirth: dateOfBirth);
+    await _userRepo.addProfile(height: height, weight: weight, activityLevel: activityLevel);
+    await _userService.getUserData(refresh: true);
+    await _goalService.resetGoals();
     state.value = AuthState.signedIn;
   }
 
-  Future<void> _registerMe(
-    String name,
-    String email,
-    Gender gender,
-    DateTime dateOfBirth,
-  ) async {
-    try {
-      await _userRepo.registerMe(
-        name: name,
-        email: email,
-        gender: gender,
-        dateOfBirth: dateOfBirth,
-      );
-    } on ApiException catch (e) {
-      if (!e.isConflict) rethrow;
-      // Either this login registered already (e.g. a retry after a timeout),
-      // which is fine, or the email belongs to another account.
-      try {
-        await _userService.getUserData(refresh: true);
-      } on ApiException {
-        throw ApiException(
-          status: 409,
-          code: 'CONFLICT',
-          message: 'That email is already used by another account',
-        );
-      }
-    }
-  }
-
-  /// Signs out and forgets every cached cloud value. Local data (journal, AI
-  /// chats and reports) stays on the device.
+  /// Signs out and removes the account's data from the device (call
+  /// [SyncService.sync] first to keep unsynced changes). Journal and AI data
+  /// (chats, reports, keys) stay. Goes back to onboarding.
   Future<void> signOut() async {
     await _auth.signOut();
+    await clearSyncBoxes();
+    await locator<SyncPrefs>().clear();
     _clearCaches();
-    state.value = AuthState.signedOut;
+    state.value = AuthState.needsProfile;
   }
 
-  /// Wires the API client to auth: auth headers on every call, sign-out when
-  /// the session is rejected, and profile completion when the backend has no
-  /// user for this login.
+  /// Wires the API client to auth: auth headers on every call. A rejected
+  /// session only drops the Google sign-in; the data on the device stays
+  /// and the app keeps working.
   void connectApiToAuth() {
     _api.headersProvider = _auth.authHeaders;
-    _api.onUnauthorized = () {
-      if (state.value != AuthState.signedOut) signOut();
-    };
-    _api.onNotRegistered = () {
-      if (state.value == AuthState.signedIn) {
-        _clearCaches();
-        state.value = AuthState.needsProfile;
-      }
-    };
+    _api.onUnauthorized = () => _auth.signOut().ignore();
+    _api.onNotRegistered = null;
   }
 
   void _clearCaches() {
