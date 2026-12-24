@@ -14,7 +14,7 @@ class UserService {
   Future<User>? _loading;
   final ValueNotifier<User?> userNotifier = ValueNotifier(null);
 
-  /// The signed-in user. Loaded from the API once, then served from cache
+  /// The user. Loaded from the device once, then served from cache
   /// unless [refresh] is set.
   Future<User> getUserData({bool refresh = false}) {
     if (!refresh && _cached != null) return Future.value(_cached!);

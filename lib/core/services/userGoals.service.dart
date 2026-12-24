@@ -13,7 +13,8 @@ import 'package:performance_tracker/src/features/Dashboard/repositories/journey.
 export 'package:performance_tracker/src/features/Dashboard/models/journey.model.dart'
     show JourneyMode;
 
-/// Goals (stored by the backend) and the calorie maths built on them.
+/// Goals (kept on the device, synced with the backend) and the calorie maths
+/// built on them.
 class UserGoalsService {
 
   var userService = locator<UserService>();

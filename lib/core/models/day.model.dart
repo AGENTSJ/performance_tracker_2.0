@@ -1,16 +1,14 @@
 import 'package:hive/hive.dart';
-import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/models/activity.model.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 
 part 'generated/day.model.g.dart';
 
-/// One date of the user's food log, from `GET /nutrition/days/{date}`.
+/// One date of the user's food log (see DayRepository).
 ///
-/// [id] is 0 for a date nothing has been logged on yet; the backend creates
-/// the day when the first food is logged. [comments] (AI feedback) are kept on
-/// the device and [activity] comes from the activity API; both are attached
-/// by DayService.
+/// [id] is 0 for a date nothing has been logged on yet; the day is stored
+/// when the first food is logged. [comments] (AI feedback) and [activity]
+/// (steps) are attached by DayService.
 class Day {
   int id;
   DateTime dayTime;
@@ -26,16 +24,6 @@ class Day {
     : meals = meals ?? MealCode.values.map(Meal.empty).toList();
 
   bool get isStored => id != 0;
-
-  factory Day.fromApi(Map<String, dynamic> json) {
-    final meals = asJsonList(json['meals']).map(Meal.fromApi).toList()
-      ..sort((a, b) => a.order.compareTo(b.order));
-    return Day(
-      id: json['id'] as int,
-      dayTime: parseApiDate(json['dateTime'] as String),
-      meals: meals,
-    );
-  }
 }
 
 /// Which meal of the day a [Meal] is. Declared in the day's order, so a
@@ -86,18 +74,6 @@ class Meal {
     order: code.index,
   );
 
-  factory Meal.fromApi(Map<String, dynamic> json) {
-    final code = MealCode.fromValue(json['mealCode'] as String?) ??
-        MealCode.breakFast;
-    return Meal(
-      id: json['id'] as int,
-      mealName: code.displayName,
-      mealCode: code,
-      order: json['order'] as int? ?? code.index,
-      calories: toDouble(json['calories']),
-      foods: asJsonList(json['loggedFoods']).map(Food.fromLoggedApi).toList(),
-    );
-  }
 }
 
 enum Weekday {

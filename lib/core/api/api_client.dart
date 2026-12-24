@@ -223,8 +223,7 @@ Map<String, String> pageQuery(int page, {int limit = pageLimit}) => {
   'limit': '$limit',
 };
 
-/// One page of a paginated endpoint:
-/// `{items, meta: {page, limit, totalPages, totalRecords}}`.
+/// One page of a list (local lists are paged the way the API's were).
 class Paged<T> {
   final List<T> items;
   final int page;
@@ -242,19 +241,4 @@ class Paged<T> {
 
   /// Whether there are pages after this one.
   bool get hasMore => page < totalPages;
-
-  factory Paged.fromApi(
-    Object? data,
-    T Function(Map<String, dynamic> json) parseItem,
-  ) {
-    final json = data as Map<String, dynamic>;
-    final meta = json['meta'] as Map<String, dynamic>;
-    return Paged(
-      items: asJsonList(json['items']).map(parseItem).toList(),
-      page: meta['page'] as int,
-      limit: meta['limit'] as int,
-      totalPages: meta['totalPages'] as int,
-      totalRecords: meta['totalRecords'] as int,
-    );
-  }
 }

@@ -84,13 +84,6 @@ class SessionFilter {
 
   const SessionFilter({required this.year, this.month, this.day})
     : assert(day == null || month != null);
-
-  /// Query parameters for `GET /sessions`.
-  Map<String, String> toQuery() => {
-    'year': '$year',
-    if (month != null) 'month': '$month',
-    if (day != null) 'day': '$day',
-  };
 }
 
 /// A workout from the catalog: an app default ([userId] null, read-only) or

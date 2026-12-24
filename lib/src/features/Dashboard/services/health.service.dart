@@ -40,8 +40,8 @@ class HealthService {
     return _authorized;
   }
 
-  /// [date]'s steps. Read from the device when it's available (and synced
-  /// to the backend); otherwise the steps last synced for that date.
+  /// [date]'s steps. Read from Health Connect when it's available (and saved
+  /// for sync); otherwise the steps last saved for that date.
   Future<int> getStepsByDate(DateTime date) async {
     final fromDevice = await _readDeviceSteps(date);
     if (fromDevice != null) {
@@ -57,7 +57,7 @@ class HealthService {
   }
 
   /// Reads the last [days] days (today included) from the device and syncs
-  /// them, so days the app wasn't opened reach the backend. Safe to call on
+  /// them, so days the app wasn't opened are saved for sync. Safe to call on
   /// every start; does nothing without Health Connect.
   Future<void> syncRecentSteps({int days = 7}) async {
     if (!await _makeHealthServiceAvailable()) return;

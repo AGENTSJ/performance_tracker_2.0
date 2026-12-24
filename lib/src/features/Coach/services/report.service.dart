@@ -19,7 +19,7 @@ import 'package:performance_tracker/core/services/user.service.data.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
 
 /// AI-ready reports on the user's data. The reports themselves are stored on
-/// the device (Hive); the data they describe comes from the backend.
+/// the device (Hive) and never synced.
 class ReportService {
   final ReportRepository _repository = locator<ReportRepository>();
   final _commonService = locator<CommonService>();

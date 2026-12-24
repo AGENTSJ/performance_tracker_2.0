@@ -116,28 +116,6 @@ class Food {
   factory Food.fromStored(Map<String, dynamic> json, {double grams = 100}) =>
       _fromApi(json, grams: grams);
 
-  /// A logged food from the API: `{id, quantity, serving, food}`. Its
-  /// nutrients are scaled to the grams eaten.
-  factory Food.fromLoggedApi(Map<String, dynamic> json) {
-    final serving = FoodServing.fromApi(json['serving'] as Map<String, dynamic>);
-    final grams = toDouble(json['quantity']) * serving.inGrams;
-    return _fromApi(json['food'] as Map<String, dynamic>, grams: grams)
-      ..loggedFoodId = json['id'] as int;
-  }
-
-  /// A meal suggestion from the API: `{food, lastServing, lastQuantity}`.
-  /// Its amount is what was logged last time in that meal, or 100 g when it
-  /// comes from the catalog (lastServing and lastQuantity null).
-  factory Food.fromSuggestionApi(Map<String, dynamic> json) {
-    final lastServing = json['lastServing'] as Map<String, dynamic>?;
-    final lastQuantity = json['lastQuantity'];
-    var grams = 100.0;
-    if (lastServing != null && lastQuantity != null) {
-      grams = toDouble(lastQuantity) * FoodServing.fromApi(lastServing).inGrams;
-    }
-    return _fromApi(json['food'] as Map<String, dynamic>, grams: grams);
-  }
-
   static Food _fromApi(Map<String, dynamic> json, {required double grams}) {
     final factor = grams / 100;
     final macroValues = {

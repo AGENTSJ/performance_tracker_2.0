@@ -14,8 +14,8 @@ import 'package:permission_handler/permission_handler.dart';
 /// Backup and restore of the data kept on this device: coach conversations,
 /// reports and the journal.
 ///
-/// Nutrition, training, goals, journeys and advices live in the backend, so
-/// they are neither exported nor restored here. Restoring a backup made by
+/// Nutrition, training, goals, journeys and advices sync with the backend
+/// (see SyncService), so they are neither exported nor restored here. Restoring a backup made by
 /// the old local-only app restores its local parts and ignores the rest.
 class DataService {
   final reportService = locator<ReportService>();

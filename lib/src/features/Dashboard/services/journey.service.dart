@@ -11,8 +11,8 @@ class JourneyBadge {
   JourneyBadge({required this.title, required this.badgeImage});
 }
 
-/// Journeys, stored by the backend, which also computes their progress from
-/// the logged days and synced steps.
+/// Journeys, kept on the device (synced with the backend). Their progress is
+/// computed on the device from the logged days and steps.
 class JourneyService {
   final _journeyRepo = locator<JourneyRepository>();
   final _healthService = locator<HealthService>();
