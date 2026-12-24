@@ -59,6 +59,7 @@ dependencies:
   flutter_secure_storage: ^10.0.0
   shared_preferences: ^2.5.3
   auth0_flutter: ^3.2.0
+  uuid: ^4.7.0
 dev_dependencies:
   flutter_test:
     sdk: flutter

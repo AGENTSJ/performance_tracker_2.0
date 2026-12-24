@@ -3,13 +3,14 @@ import 'package:performance_tracker/core/models/day.model.dart';
 import 'package:performance_tracker/core/models/food.model.dart';
 import 'package:performance_tracker/core/models/key.model.dart';
 import 'package:performance_tracker/core/models/log.model.dart';
+import 'package:performance_tracker/core/sync/sync_store.dart';
 import 'package:performance_tracker/src/features/Coach/models/AiResponse.model.dart';
 import 'package:performance_tracker/src/features/Coach/models/report.model.dart';
 import 'package:performance_tracker/src/features/Journal/models/journalBook.model.dart';
 
-/// Local Hive boxes. Only data that stays on the device lives here: the
-/// journal and AI data (coach chats, reports, AI day comments, API keys) plus
-/// app logs. Everything else comes from the backend API.
+/// Local Hive boxes of data that stays on the device: the journal and AI data
+/// (coach chats, reports, AI day comments, API keys) plus app logs. The data
+/// that syncs with the backend lives in the sync boxes (see [SyncCollection]).
 ///
 /// Boxes of the old local-only version (foods, days, workouts, ...) are no
 /// longer opened; their files are left on disk untouched.
@@ -51,4 +52,5 @@ Future<void> setupHiveDb() async {
   await Hive.openBox<SecretAppKey>(Collections.key.value);
   await Hive.openBox<LogModel>(Collections.logs.value);
   await Hive.openBox<DayComments>(Collections.dayComments.value);
+  await openSyncBoxes();
 }

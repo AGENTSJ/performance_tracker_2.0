@@ -3,6 +3,7 @@ import 'package:performance_tracker/core/api/api_client.dart';
 import 'package:performance_tracker/core/auth/auth.service.dart';
 import 'package:performance_tracker/core/repositories/activity.repository.dart';
 import 'package:performance_tracker/core/services/account.service.dart';
+import 'package:performance_tracker/core/sync/sync_prefs.dart';
 import 'package:performance_tracker/src/features/Workout/repositories/advice.repository.dart';
 import 'package:performance_tracker/src/features/Coach/repositories/conversation.respository.dart';
 import 'package:performance_tracker/core/services/dataAdaptation.service.dart';
@@ -49,6 +50,7 @@ setUpDependencyInjection()
   locator.registerLazySingleton<ApiClient>(()=>ApiClient());
   locator.registerLazySingleton<AuthService>(()=>AuthService());
   locator.registerLazySingleton<AccountService>(()=>AccountService());
+  locator.registerLazySingleton<SyncPrefs>(()=>SyncPrefs());
 
   locator.registerLazySingleton<FoodService>(()=>FoodService());
   locator.registerLazySingleton<RestService>(()=>RestService());
