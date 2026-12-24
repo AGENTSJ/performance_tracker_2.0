@@ -86,7 +86,10 @@ class SyncBox {
     record['clientId'] ??= newClientId();
     record['id'] ??= 0;
     record['_updatedAt'] = nowStamp();
-    return _box.add(record);
+    // Keys start at 1: the app treats an id of 0 as "not saved".
+    final key = _box.keys.whereType<int>().fold(0, (a, b) => a > b ? a : b) + 1;
+    await _box.put(key, record);
+    return key;
   }
 
   /// Saves [record] under [key]. With [touch] (a local change) it gets a
