@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:auth0_flutter/auth0_flutter.dart' show WebAuthenticationException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
@@ -13,6 +14,7 @@ import 'package:performance_tracker/core/services/account.service.dart';
 import 'package:performance_tracker/core/services/dataAdaptation.service.dart';
 import 'package:performance_tracker/core/services/avatar.service.dart';
 import 'package:performance_tracker/core/services/user.service.data.dart';
+import 'package:performance_tracker/core/sync/sync.service.dart';
 import 'package:performance_tracker/src/components/app_select.dart';
 import 'package:performance_tracker/src/components/async.components.dart';
 import 'package:performance_tracker/src/components/loading.component.dart';
@@ -36,6 +38,13 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
   final avatarService = locator<AvatarService>();
   final dataservice = locator<DataService>();
   final accountService = locator<AccountService>();
+  final syncService = locator<SyncService>();
+
+  /// Whether the user is signed in to Google; null until checked.
+  bool? _signedIn;
+
+  /// Changes on the device waiting for the next sync; null until counted.
+  int? _pendingChanges;
   final aiService = locator<AiService>();
   final keyService = locator<KeyService>();
   final nameController = TextEditingController();
@@ -66,6 +75,47 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
     super.initState();
     setUpProfilePageUi();
     _loadAiKeyStatus();
+    _loadSyncStatus();
+  }
+
+  Future<void> _loadSyncStatus() async {
+    final signedIn = await accountService.isSignedIn();
+    final pending = await syncService.pendingCount();
+    if (!mounted) return;
+    setState(() {
+      _signedIn = signedIn;
+      _pendingChanges = pending;
+    });
+  }
+
+  /// Whether [e] is the user closing the Google sign-in.
+  static bool _isCancelledLogin(Object e) =>
+      e is WebAuthenticationException && e.isUserCancelledException;
+
+  /// Syncs (signing in first if needed); returns whether it worked.
+  Future<bool> _handleSync() async {
+    try {
+      final summary = await syncService.sync();
+      showSuccessToast(
+        'Synced: ${summary.uploaded} sent, ${summary.downloaded} received',
+      );
+      await setUpProfilePageUi(refresh: true);
+      return true;
+    } catch (e) {
+      if (!_isCancelledLogin(e)) showErrorToast(e);
+      return false;
+    } finally {
+      _loadSyncStatus();
+    }
+  }
+
+  Future<void> _handleSignIn() async {
+    try {
+      await accountService.signIn();
+    } catch (e) {
+      if (!_isCancelledLogin(e)) showErrorToast(e);
+    }
+    _loadSyncStatus();
   }
 
   Future<void> setUpProfilePageUi({bool refresh = false}) async {
@@ -595,8 +645,10 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
     ],
   );
 
-  /// Who is signed in, and sign out.
+  /// Sign-in and sync. The data lives on this device; signing in is only
+  /// needed to sync it with the cloud.
   Widget _accountCard() {
+    final signedIn = _signedIn ?? false;
     return Container(
       decoration: BoxDecoration(
         color: SURFACE2,
@@ -607,35 +659,91 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _cardTitle("Account"),
+            _cardTitle("Account & sync"),
             SizedBox(height: 12.h),
-            _infoRow("Google account", user?.email ?? '-'),
+            _infoRow(
+              "Google",
+              signedIn ? (user?.email ?? '-') : 'Not signed in',
+            ),
+            ValueListenableBuilder<DateTime?>(
+              valueListenable: syncService.lastSynced,
+              builder: (context, last, _) => _infoRow(
+                "Last sync",
+                last == null ? 'Never' : _syncTime(last),
+              ),
+            ),
+            _infoRow(
+              "Unsynced",
+              _pendingChanges == null ? '-' : '$_pendingChanges changes',
+            ),
             SizedBox(height: 6.h),
             Text(
-              "Sign in with the same Google account on another device. "
-              "Your journal and AI coach data stay on this device.",
+              "Your data is kept on this device and works offline. Sync "
+              "sends it to the cloud and brings back changes from your "
+              "other devices; it asks you to sign in with Google. Your "
+              "journal and AI coach data stay on this device.",
               style: TextStyle(color: TEXT_SECONDARY, fontSize: 12.sp),
             ),
             SizedBox(height: 12.h),
             SizedBox(
               width: double.infinity,
-              child: OutlinedButton.icon(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.redAccent,
-                  side: const BorderSide(color: Colors.redAccent, width: 0.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8.r),
+              child: ValueListenableBuilder<bool>(
+                valueListenable: syncService.syncing,
+                builder: (context, syncing, _) => FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: PRIMARY,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8.r),
+                    ),
                   ),
+                  onPressed: syncing ? null : _handleSync,
+                  icon: syncing
+                      ? SizedBox(
+                          width: 16.r,
+                          height: 16.r,
+                          child: const CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.sync_rounded),
+                  label: Text(syncing ? "Syncing..." : "Sync now"),
                 ),
-                onPressed: _handleSignOut,
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text("Sign out"),
               ),
+            ),
+            SizedBox(height: 8.h),
+            SizedBox(
+              width: double.infinity,
+              child: signedIn
+                  ? OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.redAccent,
+                        side: const BorderSide(color: Colors.redAccent, width: 0.5),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8.r),
+                        ),
+                      ),
+                      onPressed: _handleSignOut,
+                      icon: const Icon(Icons.logout_rounded),
+                      label: const Text("Sign out"),
+                    )
+                  : OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8.r),
+                        ),
+                      ),
+                      onPressed: _handleSignIn,
+                      icon: const FaIcon(FontAwesomeIcons.google, size: 16),
+                      label: const Text("Sign in with Google"),
+                    ),
             ),
           ],
         ),
       ),
     );
+  }
+
+  static String _syncTime(DateTime t) {
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${t.day}/${t.month}/${t.year} ${two(t.hour)}:${two(t.minute)}';
   }
 
   Widget _infoRow(String label, String value, {Widget? trailing}) {
@@ -1134,32 +1242,42 @@ class _ProfilePageModuleState extends State<ProfilePageModule> {
     );
   }
 
+  /// Signing out removes the account's data from this device, so it first
+  /// offers to sync what hasn't been sent yet.
   Future<void> _handleSignOut() async {
-    final confirmed = await showDialog<bool>(
+    final pending = _pendingChanges ?? 0;
+    final choice = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: SURFACE2,
         title: const Text('Sign out'),
         content: Text(
-          'You can sign in again with Google. '
+          'Signing out removes your nutrition and training data from this '
+          'device; sign in again to bring it back from the cloud. '
+          '${pending > 0 ? 'You have $pending changes not synced yet: sync first to keep them. ' : ''}'
           'Your journal and AI coach data stay on this device.',
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
+            onPressed: () => Navigator.of(context).pop(null),
             child: const Text('Cancel'),
           ),
           TextButton(
-            onPressed: () => Navigator.of(context).pop(true),
+            onPressed: () => Navigator.of(context).pop('signOut'),
             child: const Text(
               'Sign out',
               style: TextStyle(color: Colors.redAccent),
             ),
           ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('sync'),
+            child: const Text('Sync and sign out'),
+          ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (choice == null) return;
+    if (choice == 'sync' && !await _handleSync()) return;
     // The app shell switches to onboarding once signed out.
     await accountService.signOut();
   }
