@@ -9,9 +9,10 @@ import 'package:performance_tracker/core/repositories/activity.repository.dart';
 import 'package:performance_tracker/core/repositories/day.repository.dart';
 import 'package:performance_tracker/core/services/common.service.dart';
 import 'package:performance_tracker/core/services/userGoals.service.dart';
+import 'package:performance_tracker/src/features/Nutrition/services/foods.service.dart';
 
-/// The food log (backend) with each day's AI comments (device) and synced
-/// steps (backend) attached.
+/// The food log with each day's AI comments and steps attached. All of it is
+/// on the device; the food log and steps sync with the backend.
 class DayService {
   final _dayRepo = locator<DayRepository>();
   final _commentsRepo = locator<DayCommentsRepository>();
@@ -75,8 +76,10 @@ class DayService {
 
   /// Logs [food] (its [Food.quantity] grams) in [meal] of [day], adds the
   /// logged entry to the meal and returns it. [food] must be a catalog food
-  /// (saved, with a grams serving).
+  /// (saved, with a grams serving); a server search result is copied to the
+  /// device first.
   Future<Food> logFood(Day day, Meal meal, Food food) async {
+    food = await locator<FoodService>().ensureLocal(food);
     final servingId = food.gramsServingId;
     if (food.id == null || servingId == null) {
       throw ApiException(
