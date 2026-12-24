@@ -86,11 +86,13 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> get(String path, {Map<String, String?>? query}) =>
-      _send('GET', path, query: query);
+  /// [timeout] overrides the default 20 s, e.g. for a bulk sync while the
+  /// server may still be starting up.
+  Future<dynamic> get(String path, {Map<String, String?>? query, Duration? timeout}) =>
+      _send('GET', path, query: query, timeout: timeout);
 
-  Future<dynamic> post(String path, [Object? body]) =>
-      _send('POST', path, body: body);
+  Future<dynamic> post(String path, [Object? body, Duration? timeout]) =>
+      _send('POST', path, body: body, timeout: timeout);
 
   Future<dynamic> put(String path, [Object? body]) =>
       _send('PUT', path, body: body);
@@ -102,7 +104,9 @@ class ApiClient {
     String path, {
     Map<String, String?>? query,
     Object? body,
+    Duration? timeout,
   }) async {
+    final limit = timeout ?? _timeout;
     final params = <String, String>{
       for (final e in (query ?? const <String, String?>{}).entries)
         if (e.value != null) e.key: e.value!,
@@ -128,8 +132,8 @@ class ApiClient {
     http.Response response;
     try {
       response = await http.Response.fromStream(
-        await _http.send(request).timeout(_timeout),
-      ).timeout(_timeout);
+        await _http.send(request).timeout(limit),
+      ).timeout(limit);
     } on TimeoutException {
       throw ApiException(
         code: ApiException.networkError,
